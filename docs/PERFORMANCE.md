@@ -1,119 +1,110 @@
-# Housewright performance measurements
+# Housewright performance
 
-These numbers come from the real Forward+ renderer on one machine. Every value below was read from
-a JSON report written by `scripts/profile.gd`; the raw reports are in `docs/perf/`.
+All numbers below come from `scripts/profile.sh`. Nothing in this file is estimated or synthesized.
 
-## Test machine
+## Test machine and settings
 
-From the report files:
-
-| Field | Value |
-| --- | --- |
-| GPU | NVIDIA GeForce RTX 5060 Ti (16 GB) |
-| NVIDIA driver | 620.73.04 |
-| Graphics API | Vulkan 1.4.357, Godot `forward_plus` renderer |
-| CPU | AMD Ryzen 7 9800X3D 8-Core Processor (16 threads) |
-| System memory | 30,620 MB |
-| OS | Linux 26 (kernel) |
-| Display | 1920x1080 desktop |
-| Godot | 4.8-stable (official), mono build from `/snap/bin/godot-4` |
-| App version | 0.1.0 |
+- CPU: AMD Ryzen 7 9800X3D 8-Core (16 threads), 32 GB RAM, Linux 26.
+- GPU: NVIDIA GeForce RTX 5060 Ti, Vulkan, Godot **4.8-stable** Forward+.
+- Window 1600x1000; larger render sizes are rendered offscreen (`rendered_offscreen_larger_than_window: true`).
+- Vsync disabled for the process; timers are wall-clock frame deltas of the live renderer.
+- Latest run: **2026-12-20 16:20:13 – 16:22:49** (local time), `DISPLAY=:0 bash scripts/profile.sh`, exit 0.
+- Raw results: `docs/perf/perf-<preset>-<size>.json` (9 files) and `docs/perf/logs/`.
+- Earlier baseline (pre-Phase-5, same machine, 2026-12-20 04:38–04:41): keep in mind the
+  comparison section below. Baseline JSON was overwritten by the new run; the comparison numbers
+  are taken from the previous revision of this document and the baseline files recorded in that
+  session.
 
 ## Method
 
-- `scripts/profile.sh` runs `scripts/profile.gd` nine times: the three graphics presets
-  (`edit`, `showcase`, `capture`) at three render sizes (1920x1080, 2560x1440, 3840x2160).
-- Each run loads the real `HWSceneView` with the demo Woodland Cabin project in a window of
-  640x400. The 3D `SubViewport` is then forced to the exact target size, with the container set to
-  no stretch, so the viewport renders at 2560x1440 or 3840x2160 even on the 1920x1080 desktop. The
-  size read back from the renderer is stored in each JSON file under `viewport`.
-- The camera cuts through six fixed poses with no transition:
-  1. `approach` (Walkthrough, golden hour)
-  2. `kitchen` (Walkthrough, golden hour)
-  3. `living` (Walkthrough, golden hour)
-  4. `deck` (Walkthrough, golden hour)
-  5. `cutaway` (Build View, cutaway camera, section plane on)
-  6. `build_overview_framing` (Build View, framing stage isolated)
-- Each pose settles for 0.9 s, then frame times are recorded for 1.8 s. Frame times are wall-clock
-  deltas between rendered frames. About 2160 frames are measured per pose hold at 1080p; faster
-  frames fill the window, slower frames measure fewer.
-- VSync is disabled for the benchmark process, so frame times are not capped to the display
-  refresh rate.
-- `fps_avg` is measured frames divided by measured seconds. `frame_ms_avg`, `p50`, `p95`, `p99` and
-  `max` are taken over the recorded frame deltas of the whole run. `vram_mb` is the video memory
-  figure Godot reports for its own resources.
-- Lighting is Golden Hour for every run. MSAA follows the preset: Edit = off, Showcase = 2x,
-  Capture = 4x. FXAA and debanding are on for all presets (project settings).
-- Scene content per report: 1209 meshes, 132 trees, no missing assets.
+`profile.sh` launches the app once per preset/resolution combination (`edit`, `showcase`,
+`capture` × `1920x1080`, `2560x1440`, `3840x2160`) and drives a fixed six-pose sequence with
+instant cuts: `approach`, `kitchen`, `living`, `deck`, `cutaway`, `build_overview_framing`.
+Each pose settles for 0.9 s, then holds and measures for 1.8 s (so the 1080p runs measure 360
+frames per pose, 2160 per run). Presets map to the app quality presets (MSAA 2x for Showcase,
+4x for Capture) and enable the extra effects of that quality level. Values vary run to run.
 
-Run it yourself:
+The scene is the demo Woodland Cabin after Phase 2/3:
 
-```bash
-DISPLAY=:0 scripts/profile.sh
-```
+- 7 walls, 14 openings, 48 furniture pieces, 132 instanced trees, no missing assets.
+- 953 mesh nodes in the house, 6 MultiMesh batches holding 318 instances of repeated framing/trim
+  (studs, plates, joists, rafters, seams, deck parts); 248 structural members; 44 rafters, 1 ridge;
+  878 pickables. The profile report counts 982 mesh nodes in the whole profiled scene (down from
+  1209 before batching).
+- Takeoff demo: 27 line items, $37,469.83. IRC demo: 4 warnings, 0 errors. Clashes demo: 0.
 
-## Results
+## Results (2026-12-20, after Phase 2/3)
 
-All nine runs were recorded on 2026-12-20 between 04:38 and 04:41 (machine local time). One run per
-preset and size.
-
-| Preset | Render size | MSAA | Avg FPS | Frame avg (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Max (ms) | VRAM (MB) | Frames | Draw calls (last pose) |
+| Preset | Resolution | MSAA | FPS avg | Avg ms | p50 ms | p95 ms | p99 ms | Max ms | VRAM MB | Frames | Draw calls (isolated pose) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Edit | 1920x1080 | off | 335.95 | 2.977 | 2.916 | 4.401 | 4.586 | 7.197 | 694.1 | 2160 | 305 |
-| Edit | 2560x1440 | off | 224.39 | 4.456 | 4.437 | 6.898 | 7.036 | 11.270 | 759.3 | 1990 | 305 |
-| Edit | 3840x2160 | off | 125.32 | 7.980 | 8.619 | 13.773 | 15.296 | 15.713 | 941.6 | 1266 | 305 |
-| Showcase | 1920x1080 | 2x | 274.68 | 3.641 | 3.717 | 4.839 | 5.014 | 8.706 | 829.7 | 2160 | 390 |
-| Showcase | 2560x1440 | 2x | 183.49 | 5.450 | 5.662 | 7.592 | 7.722 | 10.732 | 984.6 | 1810 | 390 |
-| Showcase | 3840x2160 | 2x | 50.34 | 19.866 | 10.962 | 34.224 | 43.572 | 44.644 | 1415.5 | 539 | 390 |
-| Capture | 1920x1080 | 4x | 260.17 | 3.844 | 3.936 | 5.094 | 5.269 | 7.641 | 893.5 | 2160 | 390 |
-| Capture | 2560x1440 | 4x | 172.63 | 5.793 | 6.066 | 8.034 | 8.323 | 9.746 | 1101.5 | 1721 | 390 |
-| Capture | 3840x2160 | 4x | 96.04 | 10.413 | 11.647 | 16.054 | 16.577 | 17.725 | 1686.5 | 1034 | 390 |
+| Edit | 1920x1080 | off | 333.87 | 2.995 | 2.935 | 4.434 | 4.578 | 6.158 | 694.0 | 2160 | 12 |
+| Edit | 2560x1440 | off | 224.39 | 4.456 | 4.443 | 6.883 | 7.004 | 10.582 | 759.1 | 1986 | 12 |
+| Edit | 3840x2160 | off | 125.40 | 7.975 | 8.409 | 13.757 | 15.306 | 15.781 | 941.4 | 1267 | 12 |
+| Showcase | 1920x1080 | 2x | 281.45 | 3.553 | 3.549 | 4.766 | 4.934 | 8.289 | 829.6 | 2160 | 16 |
+| Showcase | 2560x1440 | 2x | 190.63 | 5.246 | 5.437 | 7.244 | 7.316 | 10.021 | 984.4 | 1871 | 16 |
+| Showcase | 3840x2160 | 2x | 103.91 | 9.623 | 10.729 | 14.985 | 15.082 | 15.284 | 1415.4 | 1104 | 16 |
+| Capture | 1920x1080 | 4x | 270.67 | 3.695 | 3.768 | 4.806 | 4.878 | 8.900 | 893.3 | 2160 | 16 |
+| Capture | 2560x1440 | 4x | 180.77 | 5.532 | 5.759 | 7.571 | 7.631 | 9.360 | 1101.3 | 1789 | 16 |
+| Capture | 3840x2160 | 4x | 99.21 | 10.080 | 11.177 | 15.713 | 15.807 | 18.187 | 1686.3 | 1066 | 16 |
 
-Source files: `docs/perf/perf-{edit,showcase,capture}-{1920x1080,2560x1440,3840x2160}.json`.
-Per-run logs: `docs/perf/logs/`.
+"Draw calls (isolated pose)" is `draw_calls_last_pose` in the JSON, which is the final
+`build_overview_framing` pose with the curtain isolation (only framing shown).
 
-### Per-pose detail, Showcase at 1920x1080
+## Comparison with the pre-Phase-5 baseline
 
-From `pose_reports` in `docs/perf/perf-showcase-1920x1080.json`:
+Same machine, same scripts, earlier the same day. Scene before batching: 1209 mesh nodes and 390
+draw calls in the isolated pose (305 at Edit).
 
-| Pose | Workspace | Avg FPS | Frame avg (ms) | p95 (ms) | Draw calls | Primitives |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| approach | walkthrough | 291.98 | 3.425 | 3.731 | 2565 | 266,791 |
-| kitchen | walkthrough | 215.28 | 4.645 | 4.835 | 3142 | 292,335 |
-| living | walkthrough | 211.08 | 4.738 | 4.997 | 2898 | 283,945 |
-| deck | walkthrough | 266.14 | 3.757 | 4.003 | 2847 | 276,847 |
-| cutaway | build | 272.22 | 3.673 | 3.897 | 2895 | 279,591 |
-| build_overview_framing | build | 622.86 | 1.605 | 1.775 | 390 | 7,322 |
+| Run | Baseline FPS | New FPS | Change | Baseline p95 ms | New p95 ms | Draw calls | VRAM MB |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| Edit 1080p | 335.95 | 333.87 | -0.62 % | 4.40 | 4.43 | 305 → 12 | 694.1 → 694.0 |
+| Edit 1440p | 224.39 | 224.39 | 0.00 % | 6.90 | 6.88 | 305 → 12 | 759.3 → 759.1 |
+| Edit 4K | 125.32 | 125.40 | +0.06 % | 13.77 | 13.76 | 305 → 12 | 941.6 → 941.4 |
+| Showcase 1080p | 274.68 | 281.45 | +2.46 % | 4.84 | 4.77 | 390 → 16 | 829.7 → 829.6 |
+| Showcase 1440p | 183.49 | 190.63 | +3.89 % | 7.59 | 7.24 | 390 → 16 | 984.6 → 984.4 |
+| Showcase 4K | 50.34 | 103.91 | +106.42 % | 34.22 | 14.98 | 390 → 16 | 1415.5 → 1415.4 |
+| Capture 1080p | 260.17 | 270.67 | +4.04 % | 5.09 | 4.81 | 390 → 16 | 893.5 → 893.3 |
+| Capture 1440p | 172.63 | 180.77 | +4.72 % | 8.03 | 7.57 | 390 → 16 | 1101.5 → 1101.3 |
+| Capture 4K | 96.04 | 99.21 | +3.30 % | 16.05 | 15.71 | 390 → 16 | 1686.5 → 1686.3 |
 
-In that run the pooled `fps_avg` was 274.68 with 2160 frames (360 per pose).
+How to read it:
 
-## What these numbers mean
+- Showcase and Capture are slightly faster (+2.5 % to +4.7 %) at 1080p/1440p with the same
+  VRAM. Edit runs are flat: the -0.62 % at 1080p is within run-to-run noise (average frame time
+  differs by 0.02 ms and p95 by 0.03 ms).
+- **Showcase 4K doubled in average FPS, but mostly because the old tail went away.** The baseline
+  Showcase 4K run had p95 34.22 ms against p50 10.96 ms (a heavy tail); the new run has p50
+  10.73 ms and p95 14.98 ms. The p50 is almost unchanged, so do not count the +106 % as a general
+  speed-up. The earlier heavy tail did not reproduce in this run; its cause was not identified.
+- **Draw calls and mesh count dropped as designed.** With MultiMesh batching, the isolated framing
+  pose uses 12/16 draw calls (Edit/Showcase) instead of 305/390, and per-pose draw calls in the
+  Showcase 1080p run are about 20% lower:
 
-- The interior and exterior views cost the most (about 2,800 to 3,100 draw calls per frame). The
-  isolated framing overview is much cheaper (390 draw calls).
-- At 1080p on this GPU every preset stays far above 60 FPS. At 4K, Capture stays above 90 FPS,
-  Showcase averages about 50 FPS, and Edit averages about 125 FPS.
-- VRAM use grows with render size: about 0.7 GB (Edit, 1080p) up to about 1.7 GB (Capture, 4K).
+| Pose (Showcase 1080p) | Baseline draw calls | New draw calls | Primitives (new) | FPS (new) | Avg ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| approach | 2565 | 2064 | 267559 | 290.36 | 3.444 | 3.980 |
+| kitchen | 3142 | 2524 | 295251 | 217.64 | 4.595 | 4.896 |
+| living | 2898 | 2316 | 287329 | 216.21 | 4.625 | 4.828 |
+| deck | 2847 | 2274 | 278779 | 280.48 | 3.565 | 3.627 |
+| cutaway | 2895 | 2322 | 281523 | 282.47 | 3.540 | 3.670 |
+| build_overview_framing | 390 | 16 | 8570 | 645.66 | 1.549 | 1.612 |
+
+- VRAM is unchanged within 0.4 MB in every run: the new multi-storey, MEP, roof, IRC/clash and
+  takeoff code adds no GPU-resident data to the demo scene.
 
 ## Limits of these measurements
 
-- **Offscreen, larger than the window.** The 2560x1440 and 3840x2160 runs render into a viewport
-  larger than the 1920x1080 desktop (`rendered_offscreen_larger_than_window: true`). On a native 4K
-  display the compositor and window also cost time, so on-screen 4K FPS can be lower than these
-  figures. The benchmark measures the app's renderer, not desktop compositing.
-- **Vsync off.** Real use on a 60 Hz screen is capped at the refresh rate. These frame times show
-  headroom, not what you see on screen.
-- **One run per combination.** There is no repeated-run average, no confidence interval, and GPU
-  clocks were not locked. A single earlier 1080p Showcase run gave 274.38 FPS avg, 3.645 ms avg,
-  3.694 ms p50, 4.946 ms p95, 5.13 ms p99 and 829.7 MB VRAM, which is close to the table above.
-  Runs vary. One table row also shows this: Showcase at 4K has p50 = 10.96 ms but p95 = 34.22 ms
-  and avg = 19.87 ms, so some frames in that run were much slower than the median.
-- **The frame-time spread includes pose cuts.** Instant camera cuts between poses (and the
-  rebuilding or visibility changes they trigger) fall inside the measured window and raise p95,
-  p99 and max.
-- **VRAM is Godot's own figure** for the resources it tracks, not the total process or board
-  memory.
-- **One GPU.** Do not expect the same numbers on other GPUs, drivers, desktop sizes or on
-  Wayland. Only this machine and this driver were measured.
-- **No claim about real projects.** Only the built-in Woodland Cabin project (7 walls, 14 openings,
-  48 furniture items, 1209 meshes) was measured. A larger project is not covered by these numbers.
+- Wall-clock frame deltas from a live renderer, not GPU/CPU profiler timings. No frame capture,
+  no per-pass breakdown.
+- The window is visible on the desktop (`DISPLAY=:0`); compositor activity, other desktop apps and
+  thermal state can add noise. Run-to-run variance at 1080p is about ±1–2 %.
+- Offscreen sizes larger than the window take a different path (render-to-texture at the requested
+  size) and include the readback/copy at swap time.
+- The scene is the demo cabin only: one storey, 7 walls, 14 openings, 48 furniture pieces, no
+  modelled MEP entities (the demo has illustrative routes in the builder only). Results for a
+  multi-storey project with many MEP runs, glTF imports, SDFGI/VoxelGI or solar study are not
+  measured here.
+- Non-demo presets (`edit`/`showcase`/`capture`) change quality settings, not content. The
+  profile run does not exercise the MCP server, photo capture, 360° panorama export, DXF/SVG/glTF
+  export or the AI vision trace.
+- One run per configuration; treat small deltas as noise and repeat before drawing conclusions.

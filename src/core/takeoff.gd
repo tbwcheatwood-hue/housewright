@@ -106,7 +106,8 @@ static func _normalise_item(raw: Variant, base: Dictionary = {}) -> Dictionary:
 	return out
 
 static func _parse_catalog(text: String) -> Dictionary:
-	var parsed: Variant = JSON.parse_string(text)
+	var json := JSON.new()
+	var parsed: Variant = json.data if json.parse(text) == OK else null
 	if not (parsed is Dictionary):
 		return {}
 	var d: Dictionary = parsed
@@ -166,7 +167,8 @@ static func load_prices(override_path: String = "") -> Dictionary:
 	if text == "":
 		cat["warning"] = "Price override file is empty or unreadable: %s" % path
 		return cat
-	var parsed: Variant = JSON.parse_string(text)
+	var json := JSON.new()
+	var parsed: Variant = json.data if json.parse(text) == OK else null
 	if not (parsed is Dictionary):
 		cat["warning"] = "Price override is not valid JSON: %s" % path
 		return cat

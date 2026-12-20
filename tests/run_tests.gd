@@ -5,7 +5,12 @@ extends SceneTree
 ## and calls report.call("short test name", condition, "optional detail").
 ## Pure synchronous tests only; rendering is covered by scripts/capture_shots.gd and profile.
 
-func _init() -> void:
+func _initialize() -> void:
+	# Autoloads (AppState) are in the tree after the first frame; run the tests deferred.
+	_run.call_deferred()
+
+func _run() -> void:
+	await process_frame
 	var dir := DirAccess.open("res://tests")
 	var files: Array = []
 	if dir != null:
