@@ -19,8 +19,8 @@ class_name HWTakeoff
 ##    Piece price = nominal board feet of the stock length * catalog price per board foot.
 ##  - Wall sheathing: exterior walls only, outside face. Area = length * height minus openings
 ##    clipped to the wall height. Sheets = ceil(area / 2.9729 m2 per 4x8 sheet).
-##  - Roof sheathing: gable roofs only (first gable roof, ridge along X): two planes of
-##    (exterior width + 2 * gable overhang) * slope length, with run = half depth + eave overhang.
+##  - Roof sheathing: all solver roof facets (gable, shed, hip, valley and dormer planes) with
+##    overhang, from HWRoofSolver.solve_all(project) (legacy gable formula as fallback).
 ##  - Roofing: the same roof area in squares (1 square = 100 sq ft = 9.2903 m2).
 ##  - Subfloor: inner rectangle of the exterior footprint (exterior bounds grown by -0.16 m),
 ##    sheets of 4x8.
@@ -41,6 +41,7 @@ const Schema = preload("res://src/core/schema.gd")
 const Geometry = preload("res://src/core/geometry.gd")
 const MemberLog = preload("res://src/scene/builders/member_log.gd")
 const RoofBuilder = preload("res://src/scene/builders/roof_builder.gd")
+const RoofSolver = preload("res://src/core/roof_solver.gd")
 const StructureBuilder = preload("res://src/scene/structure_builder.gd")
 
 const DEFAULT_PRICES_PATH := "res://assets/data/unit_prices.default.json"
@@ -427,32 +428,52 @@ static func _wall_opening_area(project: Dictionary, wall: Dictionary) -> float:
 	return area
 
 static func _roof_metrics(project: Dictionary) -> Dictionary:
-	## Derived roof areas for the first supported gable roof, matching roof_builder.gd geometry.
-	## Returns {} when the project has no supported gable roof.
-	var roof: Dictionary = RoofBuilder.first_gable_roof(project)
-	if roof.is_empty():
+	## Roof areas from HWRoofSolver for all roof records of the project (gable, shed, hip,
+	## intersecting valley roofs and dormers, with overhang). panel_m2 is the sum of the roof
+	## facet areas; ceiling_m2 is the sum of the inner ceiling planes (drywall / ceiling finish).
+	## Returns {} when the project has no roof. When the solver produces no facets (for example
+	## an unsupported roof type), the legacy two-plane gable estimate of the first roof record
+	## is used and the result is marked source "fallback".
+	var ext: Rect2 = Geometry.exterior_bounds(project)
+	var plan_m2: float = ext.size.x * ext.size.y
+	var first_roof: Dictionary = {}
+	for rv in project.get("roofs", []):
+		if rv is Dictionary:
+			first_roof = rv
+			break
+	if first_roof.is_empty():
 		return {}
-	var m: Dictionary = RoofBuilder.roof_metrics(project, roof)
-	var ext: Rect2 = m["ext"]
-	var half: float = float(m["halfDepth"])
-	var slope: float = float(m["slope"])
-	var overhang: float = float(roof.get("overhang", 0.62))
-	var gable_overhang: float = float(roof.get("gableOverhang", 0.46))
-	var run: float = half + overhang
-	var slope_len: float = sqrt(run * run + (slope * run) * (slope * run))
-	var roof_len_x: float = ext.size.x + gable_overhang * 2.0
-	var panel_area: float = roof_len_x * slope_len * 2.0
-	var inside_len: float = maxf(0.0, ext.size.x - 0.26)
-	var inside_run: float = half
-	var inside_slope: float = sqrt(inside_run * inside_run + (slope * inside_run) * (slope * inside_run))
-	var ceiling_area: float = inside_len * inside_slope * 2.0
+	var res: Dictionary = RoofSolver.solve_all(project, {})
+	var facets: Array = res.get("facets", [])
+	if facets.is_empty():
+		var m: Dictionary = RoofBuilder.roof_metrics(project, first_roof)
+		var half: float = float(m["halfDepth"])
+		var slope: float = float(m["slope"])
+		var overhang: float = float(first_roof.get("overhang", 0.62))
+		var go: float = float(first_roof.get("gableOverhang", 0.46))
+		var run: float = half + overhang
+		var slen: float = sqrt(run * run + (slope * run) * (slope * run))
+		var rlen: float = ext.size.x + go * 2.0
+		var inlen: float = maxf(0.0, ext.size.x - 0.26)
+		var inslope: float = sqrt(half * half + (slope * half) * (slope * half))
+		return {
+			"roof": first_roof,
+			"panel_m2": rlen * slen * 2.0,
+			"slope_len_m": slen,
+			"roof_len_x_m": rlen,
+			"ceiling_m2": inlen * inslope * 2.0,
+			"plan_m2": plan_m2,
+			"source": "fallback",
+		}
 	return {
-		"roof": roof,
-		"panel_m2": panel_area,
-		"slope_len_m": slope_len,
-		"roof_len_x_m": roof_len_x,
-		"ceiling_m2": ceiling_area,
-		"plan_m2": ext.size.x * ext.size.y,
+		"roof": first_roof,
+		"panel_m2": float(res.get("area_m2", 0.0)),
+		"slope_len_m": 0.0,
+		"roof_len_x_m": 0.0,
+		"ceiling_m2": float(res.get("ceiling_area_m2", 0.0)),
+		"plan_m2": plan_m2,
+		"source": "solver",
+		"roof_type": str(res.get("type", "")),
 	}
 
 static func _run_length_m(run: Dictionary) -> float:
@@ -675,7 +696,7 @@ static func compute(project: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	if roof_sheets > 0.0:
 		var c2: Dictionary = catalog_item(prices, "sheet.sheathing_roof")
 		(by_group["sheet"] as Array).append(_base_section(
-			"sheet.sheathing_roof", "sheet", "Roof sheathing · 5/8 in OSB 4x8 (gable roof, two planes)",
+			"sheet.sheathing_roof", "sheet", "Roof sheathing · 5/8 in OSB 4x8 (roof planes, with overhang)",
 			roof_sheets, "sheet", sheet_waste, float(c2["price"]), "sheet.sheathing_roof", str(c2.get("unit", "sheet")),
 			{"member": "sheathing", "level_ids": all_levels}
 		))

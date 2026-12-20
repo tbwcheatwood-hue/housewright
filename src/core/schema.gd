@@ -237,6 +237,8 @@ static func tag_entity_types(project: Dictionary) -> Dictionary:
 static func default_stair(id: String, level_id: String) -> Dictionary:
 	## Stored stair shape. `position` is the first riser in plan metres, `rotation` the travel
 	## direction in radians about Y, `run`/`rise` the total going and total rise in metres.
+	## Defaults meet the IRC stair limits (see HWStairSolver): 15 risers at 180 mm, 14 treads
+	## at 257 mm, 1.0 m wide. `turn` is +1 for a right-hand turn and -1 for a left-hand turn.
 	return {
 		"id": id,
 		"name": "Stair",
@@ -245,17 +247,19 @@ static func default_stair(id: String, level_id: String) -> Dictionary:
 		"kind": "straight",
 		"position": [0.0, 0.0],
 		"rotation": 0.0,
-		"width": 0.95,
-		"run": 3.5,
+		"width": 1.0,
+		"run": 3.6,
 		"rise": 2.7,
 		"risers": 15,
 		"treads": 14,
-		"tread_depth": 0.25,
+		"tread_depth": 0.2571,
 		"rise_height": 0.18,
 		"direction": "up",
-		"landing": {"enabled": false, "width": 0.95, "depth": 0.95},
+		"landing": {"enabled": false, "width": 1.0, "depth": 1.0},
 		"well": {"enabled": false, "width": 0.0},
 		"handrails": true,
+		"stringers": 2,
+		"turn": 1,
 	}
 
 static func default_mep_node(id: String, level_id: String, system: String = "electrical") -> Dictionary:

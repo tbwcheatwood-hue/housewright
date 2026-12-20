@@ -3,6 +3,8 @@ class_name HWGeometry
 ## Pure plan geometry, edit helpers, room derivation and validation.
 ## Everything here works on plain project dictionaries (no scene nodes, no store).
 
+const Schema = preload("res://src/core/schema.gd")
+
 const EPS := 0.0001
 const MIN_END_CLEARANCE := 0.12
 const SQFT_PER_M2 := 10.7639104167
@@ -132,6 +134,47 @@ static func exterior_bounds(project: Dictionary) -> Rect2:
 		return Rect2(-6.6, -3.9, 13.2, 7.8)
 	return Rect2(mn, mx - mn)
 
+static func walls_for_level(project: Dictionary, level_id: String) -> Array:
+	## Walls that belong to one level. An empty level id returns every wall.
+	if level_id == "":
+		return project.get("walls", [])
+	var out: Array = []
+	for w in project.get("walls", []):
+		if w is Dictionary and Schema.entity_level_id(project, "walls", w) == level_id:
+			out.append(w)
+	return out
+
+static func level_ids(project: Dictionary) -> Array:
+	## Level ids in project order; falls back to the default level when a project has none.
+	var ids: Array = []
+	for l in project.get("levels", []):
+		if l is Dictionary:
+			var lid := str(l.get("id", ""))
+			if lid != "" and not ids.has(lid):
+				ids.append(lid)
+	if ids.is_empty():
+		ids.append(Schema.first_level_id(project))
+	return ids
+
+static func level_bounds(project: Dictionary, level_id: String) -> Rect2:
+	## Bounding box of the wall centre lines on one level (empty Rect2 when the level has no walls).
+	var has := false
+	var mn := Vector2(INF, INF)
+	var mx := Vector2(-INF, -INF)
+	for w in walls_for_level(project, level_id):
+		for p in [wall_a(w), wall_b(w)]:
+			mn = Vector2(minf(mn.x, p.x), minf(mn.y, p.y))
+			mx = Vector2(maxf(mx.x, p.x), maxf(mx.y, p.y))
+			has = true
+	return Rect2(mn, mx - mn) if has else Rect2()
+
+static func level_elevation(project: Dictionary, level_id: String) -> float:
+	## Finished floor height of a level in world metres; FLOOR_Y when the level is unknown.
+	var level: Dictionary = Schema.level_by_id(project, level_id)
+	if level.is_empty():
+		return Schema.FLOOR_Y
+	return Schema.level_elevation_m(level)
+
 static func polygon_area(points: Array) -> float:
 	var n := points.size()
 	if n < 3:
@@ -174,9 +217,14 @@ static func _point_in_wall_rect(p: Vector2, rect: Rect2) -> bool:
 	# Shrink very slightly so a point exactly on a face counts as outside the wall.
 	return p.x > rect.position.x + 0.0002 and p.x < rect.end.x - 0.0002 and p.y > rect.position.y + 0.0002 and p.y < rect.end.y - 0.0002
 
-static func compute_rooms(project: Dictionary) -> Dictionary:
-	var walls: Array = project.get("walls", [])
-	var rooms: Array = project.get("rooms", [])
+static func compute_rooms(project: Dictionary, level_id: String = "") -> Dictionary:
+	## Derives rooms by flood fill. An empty level_id uses every wall and room (legacy behaviour);
+	## a level id uses only the walls, rooms and decks of that level.
+	var walls: Array = walls_for_level(project, level_id)
+	var rooms: Array = []
+	for r in project.get("rooms", []):
+		if r is Dictionary and (level_id == "" or Schema.entity_level_id(project, "rooms", r) == level_id):
+			rooms.append(r)
 	var result := {
 		"ok": true,
 		"orthogonal": true,
@@ -188,7 +236,8 @@ static func compute_rooms(project: Dictionary) -> Dictionary:
 		"issues": [],
 	}
 	for d in project.get("decks", []):
-		result["deckAreaM2"] += polygon_area(d.get("polygon", []))
+		if d is Dictionary and (level_id == "" or Schema.entity_level_id(project, "decks", d) == level_id):
+			result["deckAreaM2"] += polygon_area(d.get("polygon", []))
 	result["deckAreaFt2"] = result["deckAreaM2"] * SQFT_PER_M2
 
 	if walls.is_empty():
@@ -576,7 +625,15 @@ static func validate_project(project: Dictionary) -> Array:
 	if int(project.get("schemaVersion", 0)) < 1:
 		issues.append(_issue("schema_version", "This project has no schema version.", "error", []))
 
-	# --- Walls.
+	# --- Walls. Joints and crossings are checked per level: walls on different levels may
+	# share plan positions (stacked storeys, split levels) without conflicting.
+	var walls_by_level: Dictionary = {}
+	for w in walls:
+		if w is Dictionary:
+			var wl := Schema.entity_level_id(project, "walls", w)
+			if not walls_by_level.has(wl):
+				walls_by_level[wl] = []
+			(walls_by_level[wl] as Array).append(w)
 	var seen_wall_ids: Dictionary = {}
 	for w in walls:
 		var wid := str(w.get("id", ""))
@@ -590,8 +647,9 @@ static func validate_project(project: Dictionary) -> Array:
 			issues.append(_issue("wall_angled", "%s is angled. This build supports straight, square walls." % wname, "error", [wid]))
 		if float(w.get("thickness", 0.0)) < 0.04:
 			issues.append(_issue("wall_thin", "%s has no usable thickness." % wname, "error", [wid]))
+		var peers: Array = walls_by_level.get(Schema.entity_level_id(project, "walls", w), [])
 		if wall_len(w) >= 0.25:
-			if not _endpoint_connected(walls, w, wall_a(w), wid) or not _endpoint_connected(walls, w, wall_b(w), wid):
+			if not _endpoint_connected(peers, w, wall_a(w), wid) or not _endpoint_connected(peers, w, wall_b(w), wid):
 				issues.append(_issue("wall_joint_invalid", "%s no longer meets another wall at both ends. Restore the joint or move it back." % wname, "error", [wid]))
 
 	for i in walls.size():
@@ -599,6 +657,8 @@ static func validate_project(project: Dictionary) -> Array:
 			var w1: Dictionary = walls[i]
 			var w2: Dictionary = walls[j]
 			if str(w1.get("id", "")) == str(w2.get("id", "")):
+				continue
+			if Schema.entity_level_id(project, "walls", w1) != Schema.entity_level_id(project, "walls", w2):
 				continue
 			var n1 := str(w1.get("name", w1.get("id", "A wall")))
 			var n2 := str(w2.get("name", w2.get("id", "A wall")))
@@ -635,9 +695,17 @@ static func validate_project(project: Dictionary) -> Array:
 					"error", [str(prev_o.get("id", "")), str(cur_o.get("id", ""))]
 				))
 
-	# --- Rooms (areas are always derived, never trusted from a file).
-	var computed := compute_rooms(project)
-	issues.append_array(computed.get("issues", []))
+	# --- Rooms (areas are always derived, never trusted from a file). One derivation per level;
+	# a level with no walls yet (for example a new upper storey) is skipped.
+	if project.get("levels", []).is_empty():
+		var computed := compute_rooms(project)
+		issues.append_array(computed.get("issues", []))
+	else:
+		for lid in level_ids(project):
+			if walls_for_level(project, str(lid)).is_empty():
+				continue
+			var computed_level := compute_rooms(project, str(lid))
+			issues.append_array(computed_level.get("issues", []))
 
 	# --- Furniture sanity and soft conflicts with walls.
 	var seen_furn: Dictionary = {}
@@ -650,7 +718,7 @@ static func validate_project(project: Dictionary) -> Array:
 			issues.append(_issue("furniture_size", "%s has no usable footprint." % str(f.get("name", fid)), "error", [fid]))
 		if str(f.get("type", "")) != "rug" and float(f.get("elevation", 0.0)) < 0.2:
 			var fr := _furniture_rect(f).grow(-0.015)
-			for w in walls:
+			for w in walls_for_level(project, Schema.entity_level_id(project, "furniture", f)):
 				if fr.intersects(wall_rect(w)):
 					issues.append(_issue("furniture_hits_wall", "%s overlaps %s. Move the item clear of the wall." % [str(f.get("name", fid)), str(w.get("name", w.get("id", "a wall")))], "warning", [fid, str(w.get("id", ""))]))
 					break
