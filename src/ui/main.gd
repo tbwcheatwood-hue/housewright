@@ -83,6 +83,7 @@ var _toast_until := 0
 
 var _last_ws := ""
 var _last_photo := false
+var _last_split := true
 var _last_dialog := ""
 var _wt_bookmark := "cam-approach"
 var _dialog_open := false
@@ -135,6 +136,7 @@ func _ready() -> void:
 
 	_last_ws = AppState.workspace
 	_last_photo = bool(AppState.view.get("photoMode", false))
+	_last_split = bool(AppState.ui.get("splitView", true))
 	_layout()
 	call_deferred("_startup")
 
@@ -173,12 +175,20 @@ func _layout() -> void:
 	topbar.position = Vector2(0, 0)
 	topbar.size = Vector2(w, 66)
 	topbar.visible = not photo
+	var split := bool(AppState.ui.get("splitView", true))
 	if AppState.workspace == "plan" and not photo:
-		var bw := maxf(680.0, w * 0.52)
-		var dock_x := clampf(14.0 + bw + 10.0, 0.0, maxf(0.0, w - 280.0))
-		scene_view.position = Vector2(dock_x, 66.0)
-		scene_view.size = Vector2(maxf(280.0, w - dock_x), maxf(300.0, h - 66.0))
+		if split:
+			# Docked split view: plan board on the left, live 3D scene on the right.
+			scene_view.visible = true
+			var bw := maxf(680.0, w * 0.52)
+			var dock_x := clampf(14.0 + bw + 10.0, 0.0, maxf(0.0, w - 280.0))
+			scene_view.position = Vector2(dock_x, 66.0)
+			scene_view.size = Vector2(maxf(280.0, w - dock_x), maxf(300.0, h - 66.0))
+		else:
+			# Split off: the plan board takes the full width; the 3D scene is hidden.
+			scene_view.visible = false
 	else:
+		scene_view.visible = true
 		var top := 0.0 if photo else 66.0
 		scene_view.position = Vector2(0.0, top)
 		scene_view.size = Vector2(w, maxf(300.0, h - top))
@@ -202,6 +212,27 @@ func _layout_tour_card() -> void:
 func _layout_toast() -> void:
 	if _toast_root == null:
 		return
+	# Measure the wrapped text directly from the font, so the card is sized correctly on the
+	# first frame a long message appears (reading the label's minimum size in the same frame
+	# its wrap width changed gave a stale, very tall height).
+	var max_label := minf(620.0, maxf(200.0, size.x - 120.0))
+	var text: String = _toast_label.text
+	var fs: int = _toast_label.get_theme_font_size("font_size")
+	var font: Font = _toast_label.get_theme_font("font")
+	var single := Vector2(float(mini(text.length(), 12)) * float(fs) * 0.6, float(fs) * 1.45)
+	var measured := single
+	if font != null and text != "":
+		single = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		measured = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, max_label, fs)
+	var wraps: bool = single.x > max_label or text.contains("\n")
+	_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wraps else TextServer.AUTOWRAP_OFF
+	var label_w: float = max_label if wraps else clampf(ceilf(single.x) + 2.0, 24.0, max_label)
+	var label_h: float = maxf(ceilf(measured.y) + 1.0, float(fs) * 1.45)
+	_toast_label.custom_minimum_size = Vector2(label_w, label_h)
+	# Give the label its final width now so it shapes (wraps) at that width before the card is
+	# measured; otherwise its cached minimum height still reflects the previous width.
+	_toast_label.size = Vector2(label_w, label_h)
+	_toast_root.custom_minimum_size = Vector2.ZERO
 	_toast_root.size = Vector2.ZERO
 	var ms := _toast_root.get_combined_minimum_size()
 	var y := 82.0
@@ -374,6 +405,12 @@ func _on_state_changed() -> void:
 		_layout()
 	elif topbar != null:
 		topbar.visible = not photo
+	var split_now := bool(AppState.ui.get("splitView", true))
+	if split_now != _last_split:
+		_last_split = split_now
+		_layout()
+		if plan_ws.has_method("_layout"):
+			plan_ws.call_deferred("_layout")
 	if AppState.workspace == "walkthrough":
 		var bm := str(AppState.ui.get("activeBookmarkId", ""))
 		if WALKTHROUGH_BOOKMARKS.has(bm):
@@ -724,6 +761,12 @@ func _on_toast_requested(kind: String, text: String) -> void:
 	_toast_root.visible = true
 	_toast_until = Time.get_ticks_msec() + 4800
 	_layout_toast()
+	# Containers only settle their wrapped text after a layout pass; re-measure once after it.
+	call_deferred("_relayout_toast")
+
+func _relayout_toast() -> void:
+	if _toast_root != null and _toast_root.visible:
+		_layout_toast()
 
 # ---------------------------------------------------------------------------
 # Help and credits dialogs

@@ -79,6 +79,9 @@ var _irc_enabled := false
 var _irc_diags: Array = []
 var _irc_summary: Dictionary = {}
 var _irc_selected_id := ""
+# --- Split view: live 3D panel beside the plan (Phase 4B).
+var _split_btn: Button
+var _last_split := true
 
 
 func _ready() -> void:
@@ -90,6 +93,7 @@ func _ready() -> void:
 	AppState.state_changed.connect(_on_state_changed)
 	AppState.workspace_changed.connect(_on_workspace_changed)
 	resized.connect(_layout)
+	_last_split = bool(AppState.ui.get("splitView", true))
 	visible = AppState.workspace == "plan"
 	call_deferred("_layout")
 	call_deferred("_refresh_header")
@@ -132,6 +136,10 @@ func _build_ui() -> void:
 	_unit_btn.tooltip_text = "Switch display units between imperial and metric. Stored geometry never changes."
 	_unit_btn.pressed.connect(_on_unit_pressed)
 	over_row.add_child(_unit_btn)
+	_split_btn = UIKit.button("Split 3D · On", "light", "xs", 11)
+	_split_btn.tooltip_text = "Show or hide the live 3D view beside the plan. Drag in the plan and the 3D view follows."
+	_split_btn.pressed.connect(_on_split_pressed)
+	over_row.add_child(_split_btn)
 	_content.add_child(over_row)
 
 	var title_row := UIKit.hbox(10)
@@ -289,10 +297,12 @@ func _build_ui() -> void:
 func _layout() -> void:
 	if _board == null:
 		return
-	var w := maxf(680.0, size.x * 0.52)
+	var avail := maxf(280.0, size.x - 28.0)
+	var split := bool(AppState.ui.get("splitView", true))
+	var w: float = maxf(680.0, size.x * 0.52) if split else avail
 	var h := maxf(360.0, size.y - 78.0 - 14.0)
 	_board.position = Vector2(14.0, 78.0)
-	_board.size = Vector2(minf(w, size.x - 28.0), h)
+	_board.size = Vector2(minf(w, avail), h)
 
 
 func _tracked(text: String, size_px: int, color: Color, spacing: float) -> Label:
@@ -339,6 +349,10 @@ func _on_selection_changed() -> void:
 
 
 func _on_state_changed() -> void:
+	var split := bool(AppState.ui.get("splitView", true))
+	if split != _last_split:
+		_last_split = split
+		_layout()
 	_refresh_toolbar()
 
 
@@ -454,8 +468,31 @@ func _refresh_toolbar() -> void:
 	_redo_btn.tooltip_text = ("Redo " + AppState.redo_label() + " (Ctrl+Shift+Z)") if can_r else "Nothing to redo"
 	for t in _palette_btns:
 		UIKit.style_button(_palette_btns[t], "accent" if t == _placement_type else "ghost")
+	var split_on := bool(AppState.ui.get("splitView", true))
+	if _split_btn != null:
+		_split_btn.text = "Split 3D · On" if split_on else "Split 3D · Off"
+		UIKit.style_button(_split_btn, "primary" if split_on else "light")
+		_split_btn.tooltip_text = "The live 3D view is docked beside the plan. Click to hide it and widen the plan." if split_on else "Click to dock the live 3D view beside the plan again."
 	_refresh_header()
 	_refresh_irc_button()
+
+
+func _on_split_pressed() -> void:
+	AppState.set_ui({"splitView": not bool(AppState.ui.get("splitView", true))})
+	_layout()
+	_refresh_toolbar()
+	call_deferred("_refit_after_split")
+
+
+func _refit_after_split() -> void:
+	## State changes may also be triggered elsewhere; keep the board width in step and refit
+	## the plan to the new board size after a split toggle.
+	var split := bool(AppState.ui.get("splitView", true))
+	if split != _last_split:
+		_last_split = split
+	_layout()
+	if _plan_view != null and visible:
+		_plan_view.fit_view()
 
 
 # ---------------------------------------------------------------------------

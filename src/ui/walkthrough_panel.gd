@@ -7,6 +7,7 @@ signal photo_save_requested
 
 const Schema = preload("res://src/core/schema.gd")
 const UIKit = preload("res://src/ui/uikit.gd")
+const EnvArt = preload("res://src/scene/environment.gd")
 
 const BOOKMARKS := [
 	{"id": "cam-approach", "label": "Approach", "n": "01"},
@@ -30,6 +31,9 @@ const RIGHT_W := 308.0
 
 var _syncing := false
 var _photo_busy := false
+var _panorama_busy := false
+var _solar_play := false
+var _solar_accum := 0.0
 
 var _left_panel: PanelContainer
 var _right_panel: PanelContainer
@@ -41,6 +45,18 @@ var _camera_btns: Dictionary = {}
 var _light_btns: Dictionary = {}
 var _effect_btns: Dictionary = {}
 var _quality_btns: Dictionary = {}
+var _right_scroll: ScrollContainer
+var _gi_btns: Dictionary = {}
+var _solar_toggle: Button
+var _solar_play_btn: Button
+var _lat_edit: LineEdit
+var _lon_edit: LineEdit
+var _date_edit: LineEdit
+var _north_edit: LineEdit
+var _time_slider: HSlider
+var _time_label: Label
+var _solar_readout: Label
+var _panorama_btn: Button
 var _mode_hint: Label
 var _speed_slider: HSlider
 var _speed_label: Label
@@ -144,8 +160,13 @@ func _build_left() -> void:
 func _build_right() -> void:
 	_right_panel = UIKit.glass_panel(18, 16, 18)
 	add_child(_right_panel)
+	_right_scroll = ScrollContainer.new()
+	_right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_right_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_right_panel.add_child(_right_scroll)
 	var v := UIKit.vbox(8)
-	_right_panel.add_child(v)
+	v.custom_minimum_size.x = RIGHT_W - 36.0
+	_right_scroll.add_child(v)
 	v.add_child(_caption("LIGHT"))
 	var lrow := UIKit.hbox(5)
 	for l in [["daylight", "Daylight"], ["golden", "Golden Hour"], ["night", "Night"]]:
@@ -185,6 +206,77 @@ func _build_right() -> void:
 		qrow.add_child(qb)
 		_quality_btns[str(q[0])] = qb
 	v.add_child(qrow)
+	v.add_child(UIKit.divider(Color(1, 1, 1, 0.1), false, 1.0))
+	v.add_child(_caption("GLOBAL ILLUMINATION"))
+	var grow := UIKit.hbox(5)
+	for g in [["ambient", "Ambient"], ["sdfgi", "SDFGI"], ["voxel", "VoxelGI"]]:
+		var gid := str(g[0])
+		var gb := UIKit.compact_button(str(g[1]), false, true, 0.0, 11)
+		gb.custom_minimum_size = Vector2(0, 32)
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gb.tooltip_text = "Indirect lighting mode: %s. Rendering only." % str(EnvArt.GI_LABELS.get(gid, gid))
+		gb.pressed.connect(_on_gi.bind(gid))
+		grow.add_child(gb)
+		_gi_btns[gid] = gb
+	v.add_child(grow)
+	v.add_child(UIKit.wrapped_label("Ambient + SSAO is the lightest. SDFGI adds real-time bounce; VoxelGI bakes the house volume once at runtime and is skipped while dragging.", 11, MUTED, "regular", RIGHT_W - 36.0))
+	v.add_child(UIKit.divider(Color(1, 1, 1, 0.1), false, 1.0))
+	v.add_child(_caption("SOLAR STUDY"))
+	_solar_toggle = UIKit.compact_button("Solar sun  ·  Off", false, true, 0.0, 11)
+	_solar_toggle.custom_minimum_size = Vector2(0, 30)
+	_solar_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_solar_toggle.tooltip_text = "Place the sun from latitude, longitude, date and local time instead of the light preset."
+	_solar_toggle.pressed.connect(_on_solar_toggle)
+	v.add_child(_solar_toggle)
+	var coord_row := UIKit.hbox(6)
+	_lat_edit = _solar_field(coord_row, "Lat", "-90..90", _on_lat_submitted)
+	_lon_edit = _solar_field(coord_row, "Lon", "-180..180", _on_lon_submitted)
+	v.add_child(coord_row)
+	var date_row := UIKit.hbox(5)
+	date_row.add_child(UIKit.label("Date", 11, MUTED, "bold"))
+	_date_edit = _solar_edit("YYYY-MM-DD", 92)
+	_date_edit.text_submitted.connect(_on_date_submitted)
+	_date_edit.focus_exited.connect(func() -> void: _on_date_submitted(_date_edit.text))
+	date_row.add_child(_date_edit)
+	var prev_day := UIKit.compact_button("−1d", false, true, 36, 10)
+	prev_day.custom_minimum_size = Vector2(36, 28)
+	prev_day.tooltip_text = "Previous day"
+	prev_day.pressed.connect(_shift_solar_day.bind(-1))
+	date_row.add_child(prev_day)
+	var next_day := UIKit.compact_button("+1d", false, true, 36, 10)
+	next_day.custom_minimum_size = Vector2(36, 28)
+	next_day.tooltip_text = "Next day"
+	next_day.pressed.connect(_shift_solar_day.bind(1))
+	date_row.add_child(next_day)
+	v.add_child(date_row)
+	var north_row := UIKit.hbox(6)
+	_north_edit = _solar_field(north_row, "North arrow", "-180..180", _on_north_submitted)
+	v.add_child(north_row)
+	var trow := UIKit.hbox(8)
+	trow.add_child(UIKit.label("Time of day", 11, MUTED, "bold"))
+	trow.add_child(UIKit.spacer())
+	_time_label = UIKit.label("10:00", 11, TEXT, "bold")
+	trow.add_child(_time_label)
+	v.add_child(trow)
+	_time_slider = HSlider.new()
+	_time_slider.min_value = 0.0
+	_time_slider.max_value = 24.0
+	_time_slider.step = 0.25
+	_time_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_time_slider.tooltip_text = "Scrub through the day to watch seasonal overhang and deck shade move."
+	UIKit.slider_style(_time_slider, true)
+	_time_slider.value_changed.connect(_on_solar_time)
+	v.add_child(_time_slider)
+	var play_row := UIKit.hbox(6)
+	_solar_play_btn = UIKit.compact_button("Play day", false, true, 0.0, 11)
+	_solar_play_btn.custom_minimum_size = Vector2(0, 30)
+	_solar_play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_solar_play_btn.tooltip_text = "Animate the time of day (a full day takes about 12 seconds)."
+	_solar_play_btn.pressed.connect(_on_solar_play)
+	play_row.add_child(_solar_play_btn)
+	v.add_child(play_row)
+	_solar_readout = UIKit.wrapped_label("", 11, MUTED, "italic", RIGHT_W - 36.0)
+	v.add_child(_solar_readout)
 	v.add_child(UIKit.wrapped_label("Light, effects and quality change rendering only. Geometry, areas and measurements stay identical.", 11, MUTED, "regular", RIGHT_W - 36.0))
 
 func _build_photo() -> void:
@@ -239,6 +331,14 @@ func _build_photo() -> void:
 	exit_btn.pressed.connect(func() -> void: AppState.set_photo_mode(false))
 	btn_row.add_child(exit_btn)
 	v.add_child(btn_row)
+	var pano_row := UIKit.hbox(6)
+	_panorama_btn = UIKit.compact_button("360° panorama PNG", false, true, 0.0, 12)
+	_panorama_btn.custom_minimum_size = Vector2(0, 34)
+	_panorama_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panorama_btn.tooltip_text = "Render six cube faces and stitch them into a 2:1 equirectangular panorama PNG."
+	_panorama_btn.pressed.connect(_on_panorama)
+	pano_row.add_child(_panorama_btn)
+	v.add_child(pano_row)
 	_photo_status = UIKit.wrapped_label("Captures save to the Housewright exports folder as verified PNGs.", 10, MUTED, "regular", RIGHT_W - 36.0)
 	v.add_child(_photo_status)
 	v.add_child(UIKit.wrapped_label("Drag to orbit · Right-drag to pan · Scroll to zoom · Esc exits", 10, Color(0.86, 0.84, 0.78, 0.55), "regular", RIGHT_W - 36.0))
@@ -289,13 +389,29 @@ func _fit(panel: PanelContainer, width: float) -> void:
 	panel.position.y = 82.0
 	panel.size = Vector2(width, ms.y)
 
+func _fit_right() -> void:
+	## Right panel grows with its content and scrolls once it reaches the window bottom.
+	var width := RIGHT_W
+	var content_h := 0.0
+	if _right_scroll != null and _right_scroll.get_child_count() > 0:
+		var content := _right_scroll.get_child(0) as Control
+		content_h = content.get_combined_minimum_size().y
+	var chrome := 32.0
+	var avail := maxf(260.0, size.y - 82.0 - 18.0)
+	var max_scroll := maxf(140.0, avail - chrome)
+	var h := minf(maxf(80.0, content_h), max_scroll) + chrome
+	if _right_scroll != null:
+		_right_scroll.custom_minimum_size = Vector2(width - 36.0, h - chrome)
+	_right_panel.custom_minimum_size = Vector2(width, h)
+	_right_panel.size = Vector2(width, h)
+	_right_panel.position = Vector2(maxf(18.0, size.x - width - 18.0), 82.0)
+
 func _layout() -> void:
 	if _left_panel == null:
 		return
 	_fit(_left_panel, LEFT_W)
 	_left_panel.position.x = 18.0
-	_fit(_right_panel, RIGHT_W)
-	_right_panel.position.x = maxf(18.0, size.x - RIGHT_W - 18.0)
+	_fit_right()
 	_fit(_photo_panel, RIGHT_W)
 	_photo_panel.position.x = maxf(18.0, size.x - RIGHT_W - 18.0)
 	_photo_badge.reset_size()
@@ -339,7 +455,30 @@ func _refresh() -> void:
 	var q := str(v.get("quality", "showcase"))
 	for id in _quality_btns:
 		UIKit.retint_compact(_quality_btns[id], id == q, true)
+	var gi_mode := str(v.get("giMode", "ambient"))
+	for id in _gi_btns:
+		UIKit.retint_compact(_gi_btns[id], id == gi_mode, true)
+	var sol := _solar_values()
+	var solar_on := bool(sol["enabled"])
+	UIKit.retint_compact(_solar_toggle, solar_on, true)
+	_solar_toggle.text = "Solar sun  ·  %s" % ("On" if solar_on else "Off")
+	_set_field(_lat_edit, "%.2f" % float(sol["latitude_deg"]))
+	_set_field(_lon_edit, "%.2f" % float(sol["longitude_deg"]))
+	_set_field(_date_edit, str(sol["date"]))
+	_set_field(_north_edit, "%.1f" % float(sol["north_deg"]))
+	_time_slider.value = float(sol["time_h"])
+	_time_label.text = EnvArt.format_time(float(sol["time_h"]))
+	_solar_play_btn.disabled = not solar_on
+	UIKit.retint_compact(_solar_play_btn, _solar_play, true)
+	_solar_play_btn.text = "Stop day" if _solar_play else "Play day"
+	var st: Dictionary = EnvArt.solar_state(sol)
+	if bool(st["is_night"]):
+		_solar_readout.text = "Sun below horizon (%.1f°) · night fill light." % float(st["altitude_deg"])
+	else:
+		_solar_readout.text = "Sun %.1f° altitude · %.0f° azimuth from north." % [float(st["altitude_deg"]), float(st["azimuth_deg"])]
 	var p: Dictionary = v.get("photo", {})
+	_panorama_btn.disabled = _photo_busy
+	_panorama_btn.text = "Rendering 360°…" if _panorama_busy else "360° panorama PNG"
 	for id in _res_btns:
 		UIKit.retint_compact(_res_btns[id], id == str(p.get("resolution", "1920x1080")), true)
 	_exp_slider.value = float(p.get("exposure", 0.0))
@@ -422,6 +561,137 @@ func _on_capture() -> void:
 	_photo_status.text = "Rendering the clean frame at full resolution…"
 	_refresh()
 	photo_save_requested.emit()
+
+# ---------------------------------------------------------------------------
+# Lighting study: GI mode, solar sun, 360 panorama
+# ---------------------------------------------------------------------------
+
+static func _solar_edit(placeholder: String, min_w: float) -> LineEdit:
+	var e := LineEdit.new()
+	e.custom_minimum_size = Vector2(min_w, 28)
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	e.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	e.placeholder_text = placeholder
+	e.add_theme_font_override("font", UIKit.font("bold"))
+	e.add_theme_font_size_override("font_size", 11)
+	e.add_theme_stylebox_override("normal", UIKit.stylebox(Color(1, 1, 1, 0.08), 8, Color(1, 1, 1, 0.16), 1, 8, 4))
+	e.add_theme_stylebox_override("focus", UIKit.stylebox(Color(1, 1, 1, 0.14), 8, Schema.C_AMBER, 1, 8, 4))
+	e.add_theme_color_override("font_color", TEXT)
+	e.add_theme_color_override("font_placeholder_color", Color(0.86, 0.84, 0.78, 0.45))
+	e.add_theme_color_override("caret_color", Schema.C_AMBER)
+	e.add_theme_color_override("selection_color", Color(Schema.C_AMBER, 0.45))
+	return e
+
+func _solar_field(parent: HBoxContainer, title: String, tip: String, cb: Callable) -> LineEdit:
+	parent.add_child(UIKit.label(title, 11, MUTED, "bold"))
+	var e: LineEdit = _solar_edit(tip, 74)
+	e.tooltip_text = "%s (degrees)" % title
+	e.text_submitted.connect(cb)
+	e.focus_exited.connect(func() -> void: cb.call(e.text))
+	parent.add_child(e)
+	return e
+
+func _set_field(edit: LineEdit, text: String) -> void:
+	if edit != null and not edit.has_focus() and edit.text != text:
+		edit.text = text
+
+func _solar_values() -> Dictionary:
+	var raw = AppState.view.get("solar", {})
+	return EnvArt.normalize_solar(raw if raw is Dictionary else {})
+
+func _on_gi(mode: String) -> void:
+	AppState.set_view({"giMode": mode})
+
+func _on_solar_toggle() -> void:
+	var sol := _solar_values()
+	if bool(sol["enabled"]):
+		_solar_play = false
+	AppState.set_view({"solar": {"enabled": not bool(sol["enabled"])}})
+
+func _commit_solar_number(text: String, key: String, mn: float, mx: float) -> void:
+	var t := text.strip_edges()
+	if t.is_valid_float():
+		AppState.set_view({"solar": {key: clampf(t.to_float(), mn, mx)}})
+	_refresh()
+
+func _on_lat_submitted(text: String) -> void:
+	_commit_solar_number(text, "latitude_deg", -90.0, 90.0)
+
+func _on_lon_submitted(text: String) -> void:
+	_commit_solar_number(text, "longitude_deg", -180.0, 180.0)
+
+func _on_north_submitted(text: String) -> void:
+	_commit_solar_number(text, "north_deg", -180.0, 180.0)
+
+func _on_date_submitted(text: String) -> void:
+	var t := text.strip_edges()
+	if EnvArt.is_valid_date(t):
+		AppState.set_view({"solar": {"date": t}})
+	_refresh()
+
+func _shift_solar_day(days: int) -> void:
+	var sol := _solar_values()
+	var unix := Time.get_unix_time_from_datetime_string(str(sol["date"]))
+	var next := Time.get_date_string_from_unix_time(unix + float(days) * 86400.0)
+	AppState.set_view({"solar": {"date": next}})
+
+func _on_solar_time(val: float) -> void:
+	if _syncing:
+		return
+	AppState.set_view({"solar": {"time_h": wrapf(val, 0.0, 24.0)}})
+
+func _on_solar_play() -> void:
+	_solar_play = not _solar_play
+	_solar_accum = 0.0
+	_refresh()
+
+func _process(delta: float) -> void:
+	if not _solar_play:
+		return
+	if not visible or _photo_panel == null or _photo_panel.visible:
+		return
+	var sol := _solar_values()
+	if not bool(sol["enabled"]):
+		_solar_play = false
+		_refresh()
+		return
+	_solar_accum += delta
+	if _solar_accum < 0.08:
+		return
+	# A full day takes about 12 seconds.
+	var step := _solar_accum * 2.0
+	_solar_accum = 0.0
+	AppState.set_view({"solar": {"time_h": wrapf(float(sol["time_h"]) + step, 0.0, 24.0)}})
+
+func _find_scene_view() -> Node:
+	var parent := get_parent()
+	if parent == null:
+		return null
+	for c in parent.get_children():
+		if c != self and c.has_method("capture_photo"):
+			return c
+	return null
+
+func _on_panorama() -> void:
+	if _photo_busy or _panorama_busy:
+		return
+	var sv := _find_scene_view()
+	if sv == null or not sv.has_method("capture_panorama"):
+		_photo_status.text = "360° panorama export is not available in this build."
+		_layout()
+		return
+	_panorama_busy = true
+	_photo_busy = true
+	_photo_status.text = "Rendering six cube faces and stitching the 360° panorama…"
+	_refresh()
+	var photo: Dictionary = AppState.view.get("photo", {}).duplicate(true)
+	var result: Dictionary = await sv.capture_panorama(photo)
+	_panorama_busy = false
+	_photo_busy = false
+	show_photo_result(result)
+	if bool(result.get("ok", false)):
+		_photo_status.text = "360° panorama · " + _photo_status.text
+	_layout()
 
 func show_photo_result(result: Dictionary) -> void:
 	_photo_busy = false

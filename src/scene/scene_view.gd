@@ -665,6 +665,9 @@ func _apply_view_settings() -> void:
 		l.light_energy = float(l.get_meta("hw_base_energy", 1.0)) * float(lp.get(kind, 0.0))
 		l.light_color = Color(1.0, 0.63, 0.34) if lighting != "daylight" else Color(1.0, 0.84, 0.68)
 
+	# --- Global illumination mode and solar sun override (no-ops for the default ambient + preset look).
+	EnvironmentArt.apply_view_extras(env, sun, world_root, sky_mat, view, workspace, quality, house_result.get("bounds", AABB()), project)
+
 	# --- Quality controls only touch rendering, never geometry or project data.
 	viewport.msaa_3d = Viewport.MSAA_4X if capture_q else (Viewport.MSAA_2X if hi_q else Viewport.MSAA_DISABLED)
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
@@ -783,12 +786,14 @@ func _process(delta: float) -> void:
 				_preview_active = true
 			_rebuild_house(preview_project, true)
 			_apply_view_settings()
-	if not _rig.transition.is_empty():
-		_rig.update_transition(delta)
-	elif _section_cut.active:
-		_update_reveal(delta)
-	elif _rig.mode == "walk":
-		_rig.update_walk(delta)
+	# A running capture owns the camera: the rig must not move it while faces are rendered.
+	if not _capture.busy:
+		if not _rig.transition.is_empty():
+			_rig.update_transition(delta)
+		elif _section_cut.active:
+			_update_reveal(delta)
+		elif _rig.mode == "walk":
+			_rig.update_walk(delta)
 
 # ---------------------------------------------------------------------------
 # Input: orbit, walk look, pan, zoom and picking
@@ -961,3 +966,9 @@ static func _png_dimensions(abs_path: String) -> Dictionary:
 
 func capture_photo(width: int, height: int, photo: Dictionary) -> Dictionary:
 	return await _capture.capture_photo(width, height, photo)
+
+func capture_panorama(photo: Dictionary = {}) -> Dictionary:
+	## 360° equirectangular PNG from the current camera position and orientation. Default size
+	## 4096 × 2048 (override with photo["panoramaWidth"]). Returns
+	## {ok, error, width, height, path, abs_path, verified, mode: "equirectangular", ms}.
+	return await _capture.capture_panorama(self, photo)

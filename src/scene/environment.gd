@@ -3,6 +3,17 @@ class_name HWEnvironment
 ## Woodland lot: gently rolling forest floor, a gravel path from the deck steps, instanced
 ## pines and broadleaf trees, boulders, ferns and undergrowth. Deterministic from site settings.
 ## Built once per site change; never rebuilt because a wall moved.
+##
+## Lighting study (Phase 4A) lives at the bottom of this file as pure static helpers:
+##  - GI modes: "ambient" (preset ambient + SSAO, default), "sdfgi" (Environment SDFGI),
+##    "voxel" (a real runtime VoxelGI.bake() of the house volume, cached per project hash).
+##  - Astronomical sun: latitude, longitude, date, local time and north-arrow offset drive
+##    the DirectionalLight3D direction, colour and energy (plus sky/ambient/fog tint).
+##
+## INTEGRATION (one call at the end of HWSceneView._apply_view_settings()):
+##   EnvironmentArt.apply_view_extras(env, sun, world_root, sky_mat, view, workspace, quality,
+##       house_result.get("bounds", AABB()), project)
+## With no call, the default "ambient" GI and preset sun are used unchanged.
 
 const Schema = preload("res://src/core/schema.gd")
 const Kit = preload("res://src/art/mesh_kit.gd")
@@ -339,3 +350,301 @@ static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: in
 		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3(s * 1.2, s * 0.8, s * 1.1))
 		shrub_t.append(Transform3D(basis, Vector3(p.x, y + 0.45 * s, p.y)))
 	Kit.multimesh(root, shrub_mesh, shrub_t, "leaf", LYR, false, "site", "", false, true)
+
+# ===========================================================================
+# Lighting study: runtime GI modes and astronomical solar position (Phase 4A)
+# ===========================================================================
+# Scene axes: +X = east, -Z = north (compass 0 degrees), +Z = south (deck side).
+# Azimuth is measured clockwise from north; north_deg rotates the building's north arrow
+# away from world -Z (positive = clockwise seen from above).
+# Local clock time is converted to solar time with the local standard meridian
+# (round(longitude / 15) * 15 deg) plus the equation of time.
+
+const GI_MODES := ["ambient", "sdfgi", "voxel"]
+const GI_LABELS := {"ambient": "Ambient + SSAO", "sdfgi": "SDFGI", "voxel": "VoxelGI"}
+const DEFAULT_SOLAR := {
+	"enabled": false,
+	"latitude_deg": 44.0,
+	"longitude_deg": -71.5,
+	"date": "2026-06-21",
+	"time_h": 10.0,
+	"north_deg": 0.0,
+}
+const VOXEL_NODE_NAME := "VoxelGI"
+const VOXEL_META_DATA := "hw_voxel_data"
+const VOXEL_META_SIG := "hw_voxel_sig"
+const VOXEL_META_BAKED_SIG := "hw_voxel_baked_sig"
+
+# ---------------------------------------------------------------------------
+# Solar math
+# ---------------------------------------------------------------------------
+
+static func default_solar() -> Dictionary:
+	return DEFAULT_SOLAR.duplicate(true)
+
+static func is_valid_date(date_text: String) -> bool:
+	## Strict YYYY-MM-DD check with month lengths (leap years included).
+	var parts := date_text.strip_edges().split("-")
+	if parts.size() != 3:
+		return false
+	for part in parts:
+		if part.length() == 0:
+			return false
+		for ch in part:
+			if ch < "0" or ch > "9":
+				return false
+	if parts[0].length() != 4 or parts[1].length() > 2 or parts[2].length() > 2:
+		return false
+	var year := int(parts[0])
+	var month := int(parts[1])
+	var day := int(parts[2])
+	if year < 1900 or year > 2200 or month < 1 or month > 12:
+		return false
+	return day >= 1 and day <= days_in_month(year, month)
+
+static func days_in_month(year: int, month: int) -> int:
+	match month:
+		2:
+			return 29 if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) else 28
+		4, 6, 9, 11:
+			return 30
+		_:
+			return 31
+
+static func date_to_day_of_year(date_text: String) -> int:
+	## 1..366; returns the summer solstice (172) for an invalid date.
+	if not is_valid_date(date_text):
+		return 172
+	var parts := date_text.strip_edges().split("-")
+	var year := int(parts[0])
+	var month := int(parts[1])
+	var day := int(parts[2])
+	var total := day
+	for m in range(1, month):
+		total += days_in_month(year, m)
+	return clampi(total, 1, 366)
+
+static func day_of_year_to_date(day_of_year: int, year: int = 2026) -> String:
+	var doy: int = clampi(day_of_year, 1, 366)
+	var month := 1
+	while month < 12 and doy > days_in_month(year, month):
+		doy -= days_in_month(year, month)
+		month += 1
+	return "%04d-%02d-%02d" % [year, month, clampi(doy, 1, days_in_month(year, month))]
+
+static func format_time(time_h: float) -> String:
+	## Local clock label for the scrubber, e.g. "09:30".
+	var t: float = wrapf(time_h, 0.0, 24.0)
+	var minutes: int = int(round(t * 60.0)) % (24 * 60)
+	return "%02d:%02d" % [minutes / 60, minutes % 60]
+
+static func normalize_solar(settings: Dictionary) -> Dictionary:
+	## Sanitised copies of the solar settings with defaults for missing or bad values.
+	var out: Dictionary = DEFAULT_SOLAR.duplicate(true)
+	if settings.is_empty():
+		return out
+	out["enabled"] = bool(settings.get("enabled", false))
+	for key in ["latitude_deg", "longitude_deg", "time_h", "north_deg"]:
+		if settings.has(key) and (settings[key] is float or settings[key] is int):
+			out[key] = float(settings[key])
+	out["latitude_deg"] = clampf(float(out["latitude_deg"]), -89.9, 89.9)
+	out["longitude_deg"] = clampf(float(out["longitude_deg"]), -180.0, 180.0)
+	out["time_h"] = wrapf(float(out["time_h"]), 0.0, 24.0)
+	out["north_deg"] = clampf(float(out["north_deg"]), -180.0, 180.0)
+	var date_text := str(settings.get("date", out["date"]))
+	if is_valid_date(date_text):
+		out["date"] = date_text.strip_edges()
+	return out
+
+static func solar_position(latitude_deg: float, longitude_deg: float, day_of_year: int, local_hour: float, north_offset_deg: float = 0.0) -> Dictionary:
+	## Astronomical sun position for a local clock hour. Returns altitude above the horizon and
+	## compass azimuth (clockwise from the building's north arrow), both in degrees.
+	var lat: float = deg_to_rad(clampf(latitude_deg, -89.9, 89.9))
+	var n: float = float(clampi(day_of_year, 1, 366))
+	# Solar declination (Cooper) and equation of time (minutes).
+	var dec: float = deg_to_rad(23.44 * sin(TAU * (284.0 + n) / 365.0))
+	var b: float = TAU * (n - 81.0) / 364.0
+	var eot_min: float = 9.87 * sin(2.0 * b) - 7.53 * cos(b) - 1.5 * sin(b)
+	var meridian: float = roundf(longitude_deg / 15.0) * 15.0
+	var solar_time: float = local_hour + (longitude_deg - meridian) / 15.0 + eot_min / 60.0
+	var hour_angle: float = deg_to_rad(15.0 * (solar_time - 12.0))
+	var sin_alt: float = sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(hour_angle)
+	var alt_rad: float = asin(clampf(sin_alt, -1.0, 1.0))
+	# Azimuth from south, then to compass azimuth from north.
+	var az_from_south: float = atan2(sin(hour_angle), cos(hour_angle) * sin(lat) - tan(dec) * cos(lat))
+	var az_deg: float = fposmod(rad_to_deg(az_from_south) + 180.0 + north_offset_deg, 360.0)
+	return {"altitude_deg": rad_to_deg(alt_rad), "azimuth_deg": az_deg}
+
+static func solar_direction(altitude_deg: float, azimuth_deg: float) -> Vector3:
+	## Direction the sunlight travels (the DirectionalLight3D -Z axis).
+	## Sun at altitude a, compass azimuth az: toward the sun = (cos a sin az, sin a, -cos a cos az).
+	var alt: float = deg_to_rad(altitude_deg)
+	var az: float = deg_to_rad(azimuth_deg)
+	var toward := Vector3(cos(alt) * sin(az), sin(alt), -cos(alt) * cos(az))
+	return (-toward).normalized()
+
+static func solar_lighting(altitude_deg: float, azimuth_deg: float) -> Dictionary:
+	## Sun (or night fill) colour, energy and direction from altitude.
+	if altitude_deg <= -6.0:
+		return {"direction": Vector3(0.36, -0.55, -0.6).normalized(), "color": Color(0.5, 0.64, 0.95), "energy": 0.6, "is_night": true, "day": 0.0}
+	if altitude_deg <= 0.0:
+		var tt: float = clampf((altitude_deg + 6.0) / 6.0, 0.0, 1.0)
+		return {"direction": solar_direction(altitude_deg, azimuth_deg), "color": Color(0.5, 0.64, 0.95).lerp(Color(1.0, 0.55, 0.36), tt), "energy": lerpf(0.6, 1.1, tt), "is_night": false, "day": 0.0}
+	if altitude_deg <= 12.0:
+		var t1: float = altitude_deg / 12.0
+		return {"direction": solar_direction(altitude_deg, azimuth_deg), "color": Color(1.0, 0.55, 0.34).lerp(Color(1.0, 0.72, 0.48), t1), "energy": lerpf(1.1, 2.6, t1), "is_night": false, "day": t1 * 0.3}
+	if altitude_deg <= 30.0:
+		var t2: float = (altitude_deg - 12.0) / 18.0
+		return {"direction": solar_direction(altitude_deg, azimuth_deg), "color": Color(1.0, 0.72, 0.48).lerp(Color(1.0, 0.9, 0.78), t2), "energy": lerpf(2.6, 2.9, t2), "is_night": false, "day": 0.3 + t2 * 0.4}
+	var t3: float = clampf((altitude_deg - 30.0) / 30.0, 0.0, 1.0)
+	return {"direction": solar_direction(altitude_deg, azimuth_deg), "color": Color(1.0, 0.9, 0.78).lerp(Color(1.0, 0.95, 0.86), t3), "energy": lerpf(2.9, 3.0, t3), "is_night": false, "day": 0.7 + t3 * 0.3}
+
+static func solar_state(settings: Dictionary) -> Dictionary:
+	## Full solar snapshot for the UI and the renderer.
+	var s: Dictionary = normalize_solar(settings)
+	var doy: int = date_to_day_of_year(str(s["date"]))
+	var pos: Dictionary = solar_position(float(s["latitude_deg"]), float(s["longitude_deg"]), doy, float(s["time_h"]), float(s["north_deg"]))
+	var light: Dictionary = solar_lighting(float(pos["altitude_deg"]), float(pos["azimuth_deg"]))
+	return {
+		"settings": s,
+		"day_of_year": doy,
+		"altitude_deg": float(pos["altitude_deg"]),
+		"azimuth_deg": float(pos["azimuth_deg"]),
+		"direction": light["direction"],
+		"color": light["color"],
+		"energy": float(light["energy"]),
+		"is_night": bool(light["is_night"]),
+		"day": float(light["day"]),
+	}
+
+# ---------------------------------------------------------------------------
+# Apply solar override to the 3D scene
+# ---------------------------------------------------------------------------
+
+static func apply_solar(env: Environment, sun: DirectionalLight3D, sky_mat: ProceduralSkyMaterial, view: Dictionary) -> Dictionary:
+	## Overrides sun direction/colour/energy and the sky/ambient/fog tint when solar mode is on.
+	## Returns {"applied": false} and changes nothing when solar mode is off.
+	var st: Dictionary = solar_state(view.get("solar", {}) if view.get("solar", {}) is Dictionary else {})
+	if not bool(st["settings"]["enabled"]) or sun == null:
+		return {"applied": false}
+	var dir: Vector3 = st["direction"]
+	var up_ref := Vector3.UP if absf(dir.y) < 0.999 else Vector3(0.0, 0.0, 1.0)
+	sun.look_at_from_position(Vector3.ZERO, dir, up_ref)
+	sun.light_color = st["color"]
+	sun.light_energy = float(st["energy"])
+	if env != null:
+		var alt: float = float(st["altitude_deg"])
+		if bool(st["is_night"]):
+			env.ambient_light_color = Color(0.24, 0.32, 0.55)
+			env.ambient_light_energy = 0.36
+			env.fog_light_color = Color(0.08, 0.12, 0.2)
+			if sky_mat != null:
+				sky_mat.sky_top_color = Color(0.018, 0.032, 0.08)
+				sky_mat.sky_horizon_color = Color(0.10, 0.14, 0.24)
+				sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.04)
+				sky_mat.ground_horizon_color = Color(0.07, 0.10, 0.16)
+		else:
+			var day_t: float = clampf(alt / 30.0, 0.0, 1.0)
+			var dusk_t: float = clampf((alt + 6.0) / 6.0, 0.0, 1.0) if alt < 0.0 else 1.0
+			var amb_col: Color = Color(0.72, 0.64, 0.58).lerp(Color(0.7, 0.78, 0.86), day_t)
+			env.ambient_light_color = Color(0.24, 0.32, 0.55).lerp(amb_col, dusk_t)
+			env.ambient_light_energy = lerpf(0.36, lerpf(0.68, 0.85, day_t), dusk_t)
+			env.fog_light_color = Color(0.08, 0.12, 0.2).lerp(Color(0.86, 0.58, 0.35).lerp(Color(0.66, 0.74, 0.78), day_t), dusk_t)
+			if sky_mat != null:
+				sky_mat.sky_top_color = Color(0.2, 0.31, 0.46).lerp(Color(0.2, 0.4, 0.66), day_t)
+				sky_mat.sky_horizon_color = Color(0.98, 0.62, 0.36).lerp(Color(0.72, 0.82, 0.88), day_t)
+				sky_mat.ground_bottom_color = Color(0.07, 0.09, 0.065)
+				sky_mat.ground_horizon_color = Color(0.62, 0.42, 0.26).lerp(Color(0.58, 0.62, 0.52), day_t)
+	return {"applied": true, "solar": st}
+
+# ---------------------------------------------------------------------------
+# GI modes: ambient fallback, SDFGI, runtime-baked VoxelGI
+# ---------------------------------------------------------------------------
+
+static func gi_mode_of(view: Dictionary) -> String:
+	var mode := str(view.get("giMode", "ambient"))
+	return mode if GI_MODES.has(mode) else "ambient"
+
+static func _voxel_bounds(bounds: AABB) -> AABB:
+	var box := bounds
+	if box.size.x < 1.0 or box.size.y < 1.0 or box.size.z < 1.0:
+		box = AABB(Vector3(-8.5, -0.6, -5.0), Vector3(17.0, 7.5, 14.5))
+	var center: Vector3 = box.get_center() + Vector3(0.0, 0.6, 0.0)
+	var size: Vector3 = Vector3(maxf(10.0, box.size.x + 2.5), maxf(7.0, box.size.y + 2.5), maxf(10.0, box.size.z + 2.5))
+	return AABB(center - size * 0.5, size)
+
+static func _remove_voxel(world_root: Node3D) -> void:
+	if world_root == null:
+		return
+	var existing: Node = world_root.get_node_or_null(VOXEL_NODE_NAME)
+	if existing != null:
+		world_root.remove_child(existing)
+		existing.free()
+
+static func apply_gi(world_root: Node3D, env: Environment, view: Dictionary, workspace: String, quality: String, bounds: AABB = AABB(), project: Dictionary = {}) -> Dictionary:
+	## Applies the selected GI mode. "ambient" leaves the preset ambient + SSAO untouched.
+	## "sdfgi" switches on Environment SDFGI. "voxel" creates a VoxelGI node covering the house
+	## and bakes it at runtime with VoxelGI.bake(); the baked VoxelGIData is cached on
+	## world_root by project hash so show/hide or quality changes do not re-bake unchanged geometry.
+	## GI is skipped in Plan workspace and in the lightweight "edit" quality (drag preview).
+	if env == null:
+		return {"mode": gi_mode_of(view), "active": false, "error": "no environment"}
+	var mode: String = gi_mode_of(view)
+	var active: bool = mode != "ambient" and quality != "edit" and workspace != "plan"
+	if not active:
+		env.sdfgi_enabled = false
+		_remove_voxel(world_root)
+		return {"mode": mode, "active": false}
+	if mode == "sdfgi":
+		_remove_voxel(world_root)
+		env.sdfgi_enabled = true
+		env.sdfgi_use_occlusion = true
+		env.sdfgi_read_sky_light = true
+		env.sdfgi_cascades = 4 if quality == "capture" else 3
+		env.sdfgi_min_cell_size = 0.2
+		env.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
+		env.sdfgi_energy = 1.0
+		env.sdfgi_bounce_feedback = 0.5
+		env.sdfgi_cascade0_distance = 12.8
+		env.sdfgi_max_distance = 60.0
+		env.sdfgi_normal_bias = 1.1
+		env.sdfgi_probe_bias = 1.1
+		return {"mode": "sdfgi", "active": true}
+	# --- VoxelGI.
+	env.sdfgi_enabled = false
+	if world_root == null:
+		return {"mode": "voxel", "active": false, "error": "no world root"}
+	var box: AABB = _voxel_bounds(bounds)
+	var subdiv: int = VoxelGI.SUBDIV_128 if quality == "capture" else VoxelGI.SUBDIV_64
+	var sig: String = str(hash(var_to_bytes([project, box.position, box.size, subdiv])))
+	var node := world_root.get_node_or_null(VOXEL_NODE_NAME) as VoxelGI
+	if node == null:
+		node = VoxelGI.new()
+		node.name = VOXEL_NODE_NAME
+		world_root.add_child(node)
+	node.position = box.get_center()
+	node.size = box.size
+	node.subdiv = subdiv
+	node.visible = true
+	var baked_sig: String = str(world_root.get_meta(VOXEL_META_BAKED_SIG)) if world_root.has_meta(VOXEL_META_BAKED_SIG) else ""
+	var cached_data = world_root.get_meta(VOXEL_META_DATA) if world_root.has_meta(VOXEL_META_DATA) else null
+	if baked_sig != sig or cached_data == null or not (cached_data is VoxelGIData):
+		var data := VoxelGIData.new()
+		node.data = data
+		var t0: int = Time.get_ticks_msec()
+		node.bake()
+		var bake_ms: int = Time.get_ticks_msec() - t0
+		world_root.set_meta(VOXEL_META_DATA, node.data)
+		world_root.set_meta(VOXEL_META_BAKED_SIG, sig)
+		return {"mode": "voxel", "active": true, "baked": true, "bake_ms": bake_ms, "size": box.size, "subdiv": subdiv}
+	node.data = cached_data
+	return {"mode": "voxel", "active": true, "baked": false, "bake_ms": 0, "size": box.size, "subdiv": subdiv}
+
+static func apply_view_extras(env: Environment, sun: DirectionalLight3D, world_root: Node3D, sky_mat: ProceduralSkyMaterial, view: Dictionary, workspace: String, quality: String, bounds: AABB = AABB(), project: Dictionary = {}) -> Dictionary:
+	## Single entry point for HWSceneView._apply_view_settings(): applies the selected GI mode
+	## and the solar override. Ambient fallback and preset lighting are left untouched when
+	## giMode is "ambient" and solar.enabled is false.
+	var gi: Dictionary = apply_gi(world_root, env, view, workspace, quality, bounds, project)
+	# The Plan workspace never shows the sun; leave its preset lighting untouched.
+	var solar: Dictionary = {"applied": false} if workspace == "plan" else apply_solar(env, sun, sky_mat, view)
+	return {"gi": gi, "solar": solar}

@@ -45,6 +45,7 @@ var workspace: String = "plan"
 var build: Dictionary = {}
 var view: Dictionary = {}
 var ui: Dictionary = {}
+const GI_MODES := ["ambient", "sdfgi", "voxel"]
 var last_change: Dictionary = {}
 var camera_request: Dictionary = {}
 var _camera_nonce: int = 0
@@ -583,6 +584,38 @@ func set_view(patch: Dictionary) -> void:
 					view["reducedMotion"] = bool(patch[k])
 					changed = true
 					_save_prefs()
+			"giMode":
+				var gm := str(patch[k])
+				if GI_MODES.has(gm) and str(view.get("giMode", "ambient")) != gm:
+					view["giMode"] = gm
+					changed = true
+			"solar":
+				if patch[k] is Dictionary:
+					var cur: Dictionary = view.get("solar", _default_solar_view()).duplicate(true)
+					for sk_v in (patch[k] as Dictionary):
+						var sk := str(sk_v)
+						var sv = patch[k][sk_v]
+						match sk:
+							"enabled":
+								cur["enabled"] = bool(sv)
+							"latitude_deg":
+								if _is_number(sv):
+									cur["latitude_deg"] = snappedf(clampf(float(sv), -89.9, 89.9), 0.01)
+							"longitude_deg":
+								if _is_number(sv):
+									cur["longitude_deg"] = snappedf(clampf(float(sv), -180.0, 180.0), 0.01)
+							"time_h":
+								if _is_number(sv):
+									cur["time_h"] = snappedf(wrapf(float(sv), 0.0, 24.0), 0.01)
+							"north_deg":
+								if _is_number(sv):
+									cur["north_deg"] = snappedf(clampf(float(sv), -180.0, 180.0), 0.5)
+							"date":
+								if _valid_solar_date(str(sv)):
+									cur["date"] = str(sv).strip_edges()
+					if view.get("solar", {}) != cur:
+						view["solar"] = cur
+						changed = true
 			"effects":
 				for ek in patch[k]:
 					if view.get("effects", {}).has(ek):
@@ -613,6 +646,34 @@ func set_lighting(preset: String) -> void:
 
 func set_quality(preset: String) -> void:
 	set_view({"quality": preset})
+
+func set_gi_mode(mode: String) -> void:
+	set_view({"giMode": mode})
+
+func set_solar(patch: Dictionary) -> void:
+	set_view({"solar": patch})
+
+static func _default_solar_view() -> Dictionary:
+	## Mirrors HWEnvironment.DEFAULT_SOLAR (core must not depend on the scene layer).
+	return {"enabled": false, "latitude_deg": 44.0, "longitude_deg": -71.5, "date": "2026-06-21", "time_h": 10.0, "north_deg": 0.0}
+
+static func _valid_solar_date(t: String) -> bool:
+	var parts := t.strip_edges().split("-")
+	if parts.size() != 3 or parts[0].length() != 4:
+		return false
+	for part in parts:
+		if part.length() == 0:
+			return false
+		for ch in part:
+			if ch < "0" or ch > "9":
+				return false
+	var year := int(parts[0])
+	var month := int(parts[1])
+	var day := int(parts[2])
+	if year < 1900 or year > 2200 or month < 1 or month > 12 or day < 1:
+		return false
+	var mdays: Array = [31, 29 if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	return day <= int(mdays[month - 1])
 
 func set_photo_mode(open: bool) -> void:
 	ui["photoOpen"] = open

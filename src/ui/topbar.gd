@@ -12,6 +12,9 @@ const PlanUnderlay = preload("res://src/plan/plan_underlay.gd")
 const DxfExport = preload("res://src/core/dxf_export.gd")
 const SheetExport = preload("res://src/core/sheet_export.gd")
 const GLTF = preload("res://src/core/gltf_interop.gd")
+const MCPPServer = preload("res://src/core/mcp_server.gd")
+const VisionTrace = preload("res://src/core/vision_trace.gd")
+const DEFAULT_MCP_PORT := 8765
 
 const TABS := [
 	{"id": "plan", "label": "Plan"},
@@ -62,12 +65,40 @@ var _calib_unit: String = "m"
 var _calib_unit_btns: Dictionary = {}
 var _calib_pending: Dictionary = {}  # {id, p1, p2}
 
+# AI & MCP (Phase 4C): localhost JSON-RPC server + optional vision underlay tracing.
+var _mcp_btn: Button
+var _mcp_server = null  # HWMCPPServer instance, created on first start
+var _mcp_port: int = DEFAULT_MCP_PORT
+var _mcp_port_dialog: PanelContainer
+var _mcp_port_input: LineEdit
+var _mcp_port_error: Label
+var _ai_dialog: PanelContainer
+var _ai_endpoint: LineEdit
+var _ai_model: LineEdit
+var _ai_key: LineEdit
+var _ai_underlay_btn: Button
+var _ai_status: Label
+var _ai_error: Label
+var _ai_summary: Label
+var _ai_scroll: ScrollContainer
+var _ai_preview_box: VBoxContainer
+var _ai_trace_btn: Button
+var _ai_apply_btn: Button
+var _ai_cancel_btn: Button
+var _ai_preset_btns: Dictionary = {}
+var _ai_underlays: Array = []
+var _ai_underlay_idx: int = 0
+var _ai_preview: Dictionary = {}
+var _ai_busy: bool = false
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build()
 	_build_dialogs()
 	_build_underlay_panel()
 	_build_calib_dialog()
+	_build_mcp_port_dialog()
+	_build_ai_dialog()
 	AppState.state_changed.connect(_refresh)
 	AppState.workspace_changed.connect(_on_workspace)
 	AppState.view_changed.connect(_refresh)
@@ -147,6 +178,11 @@ func _build() -> void:
 	_quality_btn.pressed.connect(_toggle_quality_popup)
 	row.add_child(_quality_btn)
 
+	_mcp_btn = UIKit.compact_button("MCP off", false, true, 96, 11)
+	_mcp_btn.tooltip_text = "Localhost MCP / JSON-RPC server on 127.0.0.1 (off). Click to start it."
+	_mcp_btn.pressed.connect(_toggle_mcp)
+	row.add_child(_mcp_btn)
+
 	_menu_btn = UIKit.compact_button("Menu", false, true, 70, 12)
 	_menu_btn.pressed.connect(_toggle_menu_popup)
 	row.add_child(_menu_btn)
@@ -190,6 +226,10 @@ func _build() -> void:
 		["item", "export_svg", "Export Sheet (SVG)…"],
 		["item", "export_html", "Export Sheet (HTML)…"],
 		["item", "import_gltf", "Import glTF Furniture…"],
+		["caption", "AI & MCP (LOCALHOST)", ""],
+		["item", "mcp_toggle", "MCP server  ·  Off"],
+		["item", "mcp_port", "MCP port…"],
+		["item", "ai_trace", "AI: Trace underlay…"],
 	]
 	for spec in menu_spec:
 		if str(spec[0]) == "caption":
@@ -336,6 +376,7 @@ func _refresh() -> void:
 	_project_label.text = proj_name + ("  ·  Unsaved edits" if AppState.dirty else ("  ·  " + _file_label()))
 	_menu_btns["reduced"].text = "Reduce Motion  ·  %s" % ("On" if bool(AppState.view.get("reducedMotion", false)) else "Off")
 	_menu_btns["save"].disabled = false
+	_refresh_mcp_status()
 	_refresh_underlay_panel()
 
 func _file_label() -> String:
@@ -431,6 +472,12 @@ func _on_menu_item(id: String) -> void:
 			_open_export_dialog(_html_dialog, "woodland-cabin-sheet.html")
 		"import_gltf":
 			_open_gltf_dialog()
+		"mcp_toggle":
+			_toggle_mcp()
+		"mcp_port":
+			_open_mcp_port_dialog()
+		"ai_trace":
+			_open_ai_dialog()
 
 # ---------------------------------------------------------------------------
 # Project files
@@ -498,6 +545,14 @@ func _do_open(path: String) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_ESCAPE:
+		if _ai_dialog != null and _ai_dialog.visible:
+			_on_ai_close()
+			get_viewport().set_input_as_handled()
+			return
+		if _mcp_port_dialog != null and _mcp_port_dialog.visible:
+			_cancel_mcp_port_dialog()
+			get_viewport().set_input_as_handled()
+			return
 		if _calib_dialog != null and _calib_dialog.visible:
 			_cancel_calibration_dialog()
 			get_viewport().set_input_as_handled()
@@ -529,6 +584,8 @@ func _input(event: InputEvent) -> void:
 
 func _on_topbar_resized() -> void:
 	_position_calib_dialog()
+	_position_mcp_port_dialog()
+	_position_ai_dialog()
 	if _underlay_panel != null and _underlay_panel.visible:
 		_layout_underlay_panel()
 
@@ -1077,3 +1134,492 @@ func _do_import_gltf(path: String) -> void:
 		AppState.show_toast("error", str(cmd.get("error", "The model was copied but could not be placed.")))
 		return
 	AppState.show_toast("success", "%s placed · undo removes it" % str(imp["name"]))
+
+
+# ---------------------------------------------------------------------------
+# AI & MCP (Phase 4C): localhost JSON-RPC server and optional vision underlay tracing
+# ---------------------------------------------------------------------------
+
+func _process(_delta: float) -> void:
+	if _mcp_server != null and bool(_mcp_server.is_running()):
+		_mcp_server.poll()
+
+
+func _exit_tree() -> void:
+	if _mcp_server != null and bool(_mcp_server.is_running()):
+		_mcp_server.stop()
+
+
+func _mcp_running() -> bool:
+	return _mcp_server != null and bool(_mcp_server.is_running())
+
+
+func _refresh_mcp_status() -> void:
+	if _mcp_btn == null:
+		return
+	var on := _mcp_running()
+	if on:
+		_mcp_btn.text = "MCP on :%d" % _mcp_port
+		_mcp_btn.tooltip_text = "Localhost MCP server is running at http://127.0.0.1:%d/mcp (this computer only). Click to stop." % _mcp_port
+	else:
+		_mcp_btn.text = "MCP off"
+		_mcp_btn.tooltip_text = "Localhost MCP / JSON-RPC server on 127.0.0.1:%d (off). Click to start it." % _mcp_port
+	UIKit.retint_compact(_mcp_btn, on, true)
+	if _menu_btns.has("mcp_toggle"):
+		_menu_btns["mcp_toggle"].text = "MCP server  ·  %s" % (("On  ·  port %d" % _mcp_port) if on else "Off")
+	if _menu_btns.has("mcp_port"):
+		_menu_btns["mcp_port"].text = "MCP port  ·  %d…" % _mcp_port
+
+
+func _toggle_mcp() -> void:
+	_close_popups()
+	if _mcp_running():
+		_mcp_server.stop()
+		AppState.set_ui({"mcpRunning": false, "mcpPort": _mcp_port})
+		AppState.show_toast("info", "MCP server stopped. The localhost port is closed.")
+		_refresh_mcp_status()
+		return
+	if _mcp_server == null:
+		_mcp_server = MCPPServer.new()
+	var res: Dictionary = _mcp_server.start(_mcp_port)
+	if not bool(res.get("ok", false)):
+		_refresh_mcp_status()
+		AppState.show_toast("error", str(res.get("error", "The MCP server could not start.")))
+		return
+	AppState.set_ui({"mcpRunning": true, "mcpPort": _mcp_port})
+	AppState.show_toast("success", "MCP server on http://127.0.0.1:%d/mcp — tools edit this project through the same undo stack. It is local to this computer." % _mcp_port)
+	_refresh_mcp_status()
+
+
+func _make_paper_card(width: float) -> PanelContainer:
+	var card := PanelContainer.new()
+	var sb := UIKit.stylebox(Schema.C_PAPER, 16, Color(Schema.C_LINE, 0.9), 1, 20, 16)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.28)
+	sb.shadow_size = 16
+	sb.shadow_offset = Vector2(0, 6)
+	card.add_theme_stylebox_override("panel", sb)
+	card.visible = false
+	card.z_index = 21
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.custom_minimum_size = Vector2(width, 0)
+	add_child(card)
+	return card
+
+
+func _paper_input(placeholder: String, secret: bool = false, min_w: float = 0.0) -> LineEdit:
+	var le := LineEdit.new()
+	le.placeholder_text = placeholder
+	le.secret = secret
+	if min_w > 0.0:
+		le.custom_minimum_size = Vector2(min_w, 34)
+	le.add_theme_font_override("font", UIKit.font("regular"))
+	le.add_theme_font_size_override("font_size", 12)
+	le.add_theme_stylebox_override("normal", UIKit.stylebox(Color(1, 1, 1, 0.92), 8, Schema.C_LINE, 1, 10, 6))
+	le.add_theme_stylebox_override("focus", UIKit.stylebox(Color(1, 1, 1, 1.0), 8, Schema.C_AMBER, 1, 10, 6))
+	le.add_theme_color_override("font_color", Schema.C_INK)
+	le.add_theme_color_override("font_placeholder_color", Schema.C_MUTED)
+	le.add_theme_color_override("caret_color", Schema.C_INK)
+	le.add_theme_color_override("selection_color", Color(Schema.C_AMBER, 0.45))
+	return le
+
+
+func _position_card(card: PanelContainer, width: float) -> void:
+	if card == null or not card.visible:
+		return
+	card.size = Vector2.ZERO
+	var ms := card.get_combined_minimum_size()
+	card.size = Vector2(width, ms.y)
+	var rect := get_viewport_rect().size
+	var y := clampf(86.0, 16.0, maxf(16.0, rect.y - ms.y - 16.0))
+	card.position = Vector2(clampf(rect.x * 0.5 - width * 0.5, 16.0, maxf(16.0, rect.x - width - 16.0)), y)
+
+
+# --- MCP port dialog --------------------------------------------------------
+
+func _build_mcp_port_dialog() -> void:
+	_mcp_port_dialog = _make_paper_card(340.0)
+	var v := UIKit.vbox(8)
+	_mcp_port_dialog.add_child(v)
+	v.add_child(UIKit.label("MCP SERVER", 10, Schema.C_TERRACOTTA, "bold"))
+	v.add_child(UIKit.label("Localhost port", 24, Schema.C_INK, "display"))
+	v.add_child(UIKit.wrapped_label("The server listens on 127.0.0.1 only. Choose a port from 1024 to 65535. If the server is running it restarts on the new port.", 12, Schema.C_INK_SOFT, "regular", 300.0))
+	_mcp_port_input = _paper_input("8765", false, 120.0)
+	_mcp_port_input.text = str(_mcp_port)
+	_mcp_port_input.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_mcp_port_input.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_mcp_port_input.text_submitted.connect(func(_t: String) -> void: _apply_mcp_port())
+	v.add_child(_mcp_port_input)
+	_mcp_port_error = UIKit.wrapped_label("", 11, Schema.C_ERROR, "bold", 300.0)
+	_mcp_port_error.visible = false
+	v.add_child(_mcp_port_error)
+	var btns := UIKit.hbox(8)
+	btns.add_child(UIKit.spacer())
+	var cancel_b := UIKit.button("Cancel", "ghost", "sm", 12)
+	cancel_b.pressed.connect(func() -> void: _cancel_mcp_port_dialog())
+	btns.add_child(cancel_b)
+	var apply_b := UIKit.button("Apply port", "primary", "sm", 12)
+	apply_b.pressed.connect(func() -> void: _apply_mcp_port())
+	btns.add_child(apply_b)
+	v.add_child(btns)
+
+
+func _open_mcp_port_dialog() -> void:
+	_close_popups()
+	if _mcp_port_dialog == null:
+		return
+	_mcp_port_input.text = str(_mcp_port)
+	_mcp_port_error.visible = false
+	_mcp_port_dialog.visible = true
+	_position_mcp_port_dialog()
+	_mcp_port_input.grab_focus()
+	_mcp_port_input.select_all()
+
+
+func _cancel_mcp_port_dialog() -> void:
+	if _mcp_port_dialog != null:
+		_mcp_port_dialog.visible = false
+
+
+func _position_mcp_port_dialog() -> void:
+	_position_card(_mcp_port_dialog, 360.0)
+
+
+func _apply_mcp_port() -> void:
+	var raw := _mcp_port_input.text.strip_edges()
+	var port := int(raw) if raw.is_valid_int() else -1
+	if port < 1024 or port > 65535:
+		_mcp_port_error.text = "Enter a whole number between 1024 and 65535."
+		_mcp_port_error.visible = true
+		_position_mcp_port_dialog()
+		return
+	if port == _mcp_port:
+		_cancel_mcp_port_dialog()
+		return
+	var was_running := _mcp_running()
+	if was_running:
+		_mcp_server.stop()
+		var res: Dictionary = _mcp_server.start(port)
+		if not bool(res.get("ok", false)):
+			var back: Dictionary = _mcp_server.start(_mcp_port)
+			_mcp_port_error.text = "%s Still on port %d." % [str(res.get("error", "The port could not be opened.")), _mcp_port]
+			_mcp_port_error.visible = true
+			_position_mcp_port_dialog()
+			if not bool(back.get("ok", false)):
+				AppState.set_ui({"mcpRunning": false, "mcpPort": _mcp_port})
+				AppState.show_toast("error", "MCP server stopped: the new port failed and the old port could not be reopened.")
+			_refresh_mcp_status()
+			return
+	_mcp_port = port
+	_mcp_port_dialog.visible = false
+	AppState.set_ui({"mcpRunning": was_running, "mcpPort": _mcp_port})
+	if was_running:
+		AppState.show_toast("success", "MCP server now on http://127.0.0.1:%d/mcp" % _mcp_port)
+	else:
+		AppState.show_toast("info", "MCP port set to %d. Turn the server on from the Menu or the MCP button." % _mcp_port)
+	_refresh_mcp_status()
+
+
+# --- AI vision trace dialog -------------------------------------------------
+
+func _build_ai_dialog() -> void:
+	_ai_dialog = _make_paper_card(470.0)
+	var v := UIKit.vbox(8)
+	_ai_dialog.add_child(v)
+	v.add_child(UIKit.label("AI  ·  TRACE UNDERLAY", 10, Schema.C_TERRACOTTA, "bold"))
+	v.add_child(UIKit.label("Trace a reference image", 24, Schema.C_INK, "display"))
+	v.add_child(UIKit.wrapped_label("Sends the chosen reference image to a local OpenAI-compatible vision endpoint (Ollama or LM Studio). The reply is shown as a preview only — nothing changes in the project until you press Apply preview.", 12, Schema.C_INK_SOFT, "regular", 430.0))
+	var presets := UIKit.hbox(6)
+	presets.add_child(UIKit.label("Endpoint", 11, Schema.C_INK, "bold"))
+	for pr in [["ollama", "Ollama"], ["lmstudio", "LM Studio"], ["custom", "Custom"]]:
+		var pb := UIKit.compact_button(str(pr[1]), false, false, 0, 11)
+		pb.pressed.connect(_on_ai_preset.bind(str(pr[0])))
+		presets.add_child(pb)
+		_ai_preset_btns[str(pr[0])] = pb
+	presets.add_child(UIKit.spacer())
+	v.add_child(presets)
+	_ai_endpoint = _paper_input(VisionTrace.DEFAULT_OLLAMA_URL, false, 0.0)
+	_ai_endpoint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ai_endpoint.text_changed.connect(func(_t: String) -> void: _sync_ai_presets())
+	v.add_child(_ai_endpoint)
+	var row2 := UIKit.hbox(8)
+	var mcol := UIKit.vbox(2)
+	mcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mcol.add_child(UIKit.label("Model", 10, Schema.C_INK_SOFT, "bold"))
+	_ai_model = _paper_input(VisionTrace.DEFAULT_OLLAMA_MODEL, false, 0.0)
+	_ai_model.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mcol.add_child(_ai_model)
+	row2.add_child(mcol)
+	var kcol := UIKit.vbox(2)
+	kcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kcol.add_child(UIKit.label("API key (optional)", 10, Schema.C_INK_SOFT, "bold"))
+	_ai_key = _paper_input("not needed for local servers", true, 0.0)
+	_ai_key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kcol.add_child(_ai_key)
+	row2.add_child(kcol)
+	v.add_child(row2)
+	var urow := UIKit.hbox(8)
+	urow.add_child(UIKit.label("Reference", 11, Schema.C_INK, "bold"))
+	_ai_underlay_btn = UIKit.compact_button("No reference", false, false, 0, 11)
+	_ai_underlay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ai_underlay_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ai_underlay_btn.tooltip_text = "Click to cycle through the reference images on the active level."
+	_ai_underlay_btn.pressed.connect(_on_ai_cycle_underlay)
+	urow.add_child(_ai_underlay_btn)
+	v.add_child(urow)
+	_ai_status = UIKit.wrapped_label("", 11, Schema.C_INK_SOFT, "regular", 430.0)
+	_ai_status.visible = false
+	v.add_child(_ai_status)
+	_ai_error = UIKit.wrapped_label("", 11, Schema.C_ERROR, "bold", 430.0)
+	_ai_error.visible = false
+	v.add_child(_ai_error)
+	_ai_summary = UIKit.wrapped_label("", 12, Schema.C_INK, "bold", 430.0)
+	_ai_summary.visible = false
+	v.add_child(_ai_summary)
+	_ai_scroll = ScrollContainer.new()
+	_ai_scroll.custom_minimum_size = Vector2(430, 110)
+	_ai_scroll.visible = false
+	_ai_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_ai_preview_box = UIKit.vbox(3)
+	_ai_preview_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ai_scroll.add_child(_ai_preview_box)
+	v.add_child(_ai_scroll)
+	var btns := UIKit.hbox(8)
+	btns.add_child(UIKit.spacer())
+	_ai_cancel_btn = UIKit.button("Close", "ghost", "sm", 12)
+	_ai_cancel_btn.pressed.connect(func() -> void: _on_ai_close())
+	btns.add_child(_ai_cancel_btn)
+	_ai_apply_btn = UIKit.button("Apply preview", "accent", "sm", 12)
+	_ai_apply_btn.disabled = true
+	_ai_apply_btn.pressed.connect(func() -> void: _on_ai_apply())
+	btns.add_child(_ai_apply_btn)
+	_ai_trace_btn = UIKit.button("Trace", "primary", "sm", 12)
+	_ai_trace_btn.pressed.connect(func() -> void: _on_ai_trace())
+	btns.add_child(_ai_trace_btn)
+	v.add_child(btns)
+
+
+func _position_ai_dialog() -> void:
+	_position_card(_ai_dialog, 470.0)
+
+
+func _sync_ai_presets() -> void:
+	var ep := VisionTrace.normalize_endpoint(_ai_endpoint.text) if _ai_endpoint != null else ""
+	for k in _ai_preset_btns:
+		var active := false
+		if k == "ollama":
+			active = ep == VisionTrace.DEFAULT_OLLAMA_URL
+		elif k == "lmstudio":
+			active = ep == VisionTrace.DEFAULT_LMSTUDIO_URL
+		UIKit.retint_compact(_ai_preset_btns[k], active, false)
+
+
+func _on_ai_preset(which: String) -> void:
+	if which == "ollama":
+		_ai_endpoint.text = VisionTrace.DEFAULT_OLLAMA_URL
+		if _ai_model.text.strip_edges() == "" or _ai_model.text.strip_edges() == VisionTrace.DEFAULT_LMSTUDIO_MODEL:
+			_ai_model.text = VisionTrace.DEFAULT_OLLAMA_MODEL
+	elif which == "lmstudio":
+		_ai_endpoint.text = VisionTrace.DEFAULT_LMSTUDIO_URL
+		if _ai_model.text.strip_edges() == "" or _ai_model.text.strip_edges() == VisionTrace.DEFAULT_OLLAMA_MODEL:
+			_ai_model.text = VisionTrace.DEFAULT_LMSTUDIO_MODEL
+	else:
+		_ai_endpoint.grab_focus()
+		_ai_endpoint.select_all()
+	_sync_ai_presets()
+
+
+func _refresh_ai_underlays() -> void:
+	_ai_underlays = []
+	_ai_underlay_idx = 0
+	var project: Dictionary = AppState.project
+	var level: Dictionary = Schema.active_level(project, AppState.ui)
+	var lid := str(level.get("id", Schema.default_level_id()))
+	for u in project.get("underlays", []):
+		if u is Dictionary and Schema.entity_level_id(project, "underlays", u) == lid:
+			_ai_underlays.append(u)
+	var saved: Dictionary = {}
+	var raw_saved = AppState.ui.get("aiTrace", {})
+	if raw_saved is Dictionary:
+		saved = raw_saved
+	var want := str(saved.get("underlayId", ""))
+	for i in _ai_underlays.size():
+		if str((_ai_underlays[i] as Dictionary).get("id", "")) == want:
+			_ai_underlay_idx = i
+			break
+	_update_ai_underlay_text()
+
+
+func _update_ai_underlay_text() -> void:
+	if _ai_underlay_btn == null:
+		return
+	if _ai_underlays.is_empty():
+		_ai_underlay_btn.text = "No reference image on this level"
+		_ai_underlay_btn.disabled = true
+		_ai_underlay_btn.tooltip_text = "Import a reference image first: Menu → Import Underlay (image)…, then calibrate it on the Plan."
+		return
+	_ai_underlay_btn.disabled = false
+	var u: Dictionary = _ai_underlays[_ai_underlay_idx]
+	var cal := "calibrated" if bool(u.get("calibrated", false)) else "not calibrated"
+	_ai_underlay_btn.text = "%s  ·  %d of %d  ·  %s" % [str(u.get("name", u.get("id", "Reference"))), _ai_underlay_idx + 1, _ai_underlays.size(), cal]
+	_ai_underlay_btn.tooltip_text = "Click to cycle through the reference images on the active level."
+
+
+func _on_ai_cycle_underlay() -> void:
+	if _ai_underlays.size() <= 1:
+		return
+	_ai_underlay_idx = (_ai_underlay_idx + 1) % _ai_underlays.size()
+	_update_ai_underlay_text()
+
+
+func _current_ai_underlay() -> Dictionary:
+	if _ai_underlays.is_empty() or _ai_underlay_idx < 0 or _ai_underlay_idx >= _ai_underlays.size():
+		return {}
+	return _ai_underlays[_ai_underlay_idx]
+
+
+func _clear_ai_preview_rows() -> void:
+	if _ai_preview_box == null:
+		return
+	for c in _ai_preview_box.get_children():
+		_ai_preview_box.remove_child(c)
+		c.free()
+
+
+func _fill_ai_preview_rows(res: Dictionary) -> void:
+	_clear_ai_preview_rows()
+	for wv in res.get("walls", []):
+		var w: Dictionary = wv
+		var a: Array = w.get("a", [0.0, 0.0])
+		var b: Array = w.get("b", [0.0, 0.0])
+		var line := "%s  ·  (%.2f, %.2f) → (%.2f, %.2f)  ·  %s" % [str(w.get("name", "Wall")), float(a[0]), float(a[1]), float(b[0]), float(b[1]), str(w.get("kind", "interior"))]
+		_ai_preview_box.add_child(UIKit.label(line, 11, Schema.C_INK, "regular"))
+	for ov in res.get("openings", []):
+		var o: Dictionary = ov
+		var oline := "%s  ·  %s on %s  ·  %.2f m wide × %.2f m" % [str(o.get("label", "Opening")), str(o.get("kind", "window")), str(o.get("wallId", "")), float(o.get("width", 0.0)), float(o.get("height", 0.0))]
+		_ai_preview_box.add_child(UIKit.label(oline, 11, Schema.C_INK, "regular"))
+
+
+func _ai_show_error(text: String) -> void:
+	_ai_status.visible = false
+	_ai_error.text = text
+	_ai_error.visible = true
+	_position_ai_dialog()
+
+
+func _open_ai_dialog() -> void:
+	_close_popups()
+	if _ai_dialog == null:
+		return
+	var saved: Dictionary = {}
+	var raw_saved = AppState.ui.get("aiTrace", {})
+	if raw_saved is Dictionary:
+		saved = raw_saved
+	_ai_endpoint.text = str(saved.get("endpoint", VisionTrace.DEFAULT_OLLAMA_URL))
+	_ai_model.text = str(saved.get("model", VisionTrace.DEFAULT_OLLAMA_MODEL))
+	_ai_key.text = ""
+	_ai_preview = {}
+	_ai_busy = false
+	_ai_error.visible = false
+	_ai_status.visible = false
+	_ai_summary.visible = false
+	_ai_scroll.visible = false
+	_ai_apply_btn.disabled = true
+	_ai_trace_btn.disabled = false
+	_ai_trace_btn.text = "Trace"
+	_clear_ai_preview_rows()
+	_sync_ai_presets()
+	_refresh_ai_underlays()
+	_ai_dialog.visible = true
+	_position_ai_dialog()
+
+
+func _on_ai_close() -> void:
+	if _ai_busy:
+		return
+	_ai_preview = {}
+	_ai_error.visible = false
+	_ai_status.visible = false
+	_ai_summary.visible = false
+	_ai_scroll.visible = false
+	_ai_apply_btn.disabled = true
+	_clear_ai_preview_rows()
+	if _ai_dialog != null:
+		_ai_dialog.visible = false
+
+
+func _on_ai_trace() -> void:
+	if _ai_busy:
+		return
+	var endpoint := _ai_endpoint.text.strip_edges()
+	if endpoint == "":
+		_ai_show_error("Enter the vision endpoint URL (for example %s)." % VisionTrace.DEFAULT_OLLAMA_URL)
+		return
+	if not (endpoint.begins_with("http://") or endpoint.begins_with("https://")):
+		_ai_show_error("The endpoint must start with http:// or https://.")
+		return
+	var u := _current_ai_underlay()
+	if u.is_empty():
+		_ai_show_error("No reference image on this level. Import one with Menu → Import Underlay (image)…, then trace it here.")
+		return
+	var path := str(u.get("path", ""))
+	if path == "" or not FileAccess.file_exists(path):
+		_ai_show_error("The reference image file was not found: %s" % (path if path != "" else "(no path)"))
+		return
+	_ai_busy = true
+	_ai_preview = {}
+	_ai_error.visible = false
+	_ai_summary.visible = false
+	_ai_scroll.visible = false
+	_ai_apply_btn.disabled = true
+	_clear_ai_preview_rows()
+	_ai_trace_btn.disabled = true
+	_ai_trace_btn.text = "Tracing…"
+	_ai_status.text = "Sending the reference image to %s. Local models can take a while — nothing is changed in the project yet." % VisionTrace.normalize_endpoint(endpoint)
+	_ai_status.visible = true
+	_position_ai_dialog()
+	AppState.set_ui({"aiTrace": {"endpoint": endpoint, "model": _ai_model.text.strip_edges(), "underlayId": str(u.get("id", ""))}})
+	var res: Dictionary = await VisionTrace.trace(path, {"endpoint": endpoint, "model": _ai_model.text.strip_edges(), "api_key": _ai_key.text}, AppState.project_snapshot(), u)
+	_ai_busy = false
+	if not is_instance_valid(self) or _ai_dialog == null:
+		return
+	_ai_trace_btn.disabled = false
+	_ai_trace_btn.text = "Trace"
+	if not bool(res.get("ok", false)):
+		_ai_show_error(str(res.get("error", "The trace failed.")))
+		return
+	_ai_preview = res
+	var walls: Array = res.get("walls", [])
+	var openings: Array = res.get("openings", [])
+	_ai_status.visible = false
+	_ai_error.visible = false
+	_ai_summary.text = "Preview: %d wall%s, %d opening%s — not added yet." % [walls.size(), "" if walls.size() == 1 else "s", openings.size(), "" if openings.size() == 1 else "s"]
+	_ai_summary.visible = true
+	_fill_ai_preview_rows(res)
+	_ai_scroll.visible = true
+	_ai_apply_btn.disabled = walls.is_empty() and openings.is_empty()
+	var warns: Array = res.get("warnings", [])
+	if not warns.is_empty():
+		var notes: PackedStringArray = PackedStringArray()
+		for i in mini(3, warns.size()):
+			notes.append(str(warns[i]))
+		_ai_status.text = "%d note%s: %s" % [warns.size(), "" if warns.size() == 1 else "s", " ".join(notes)]
+		_ai_status.visible = true
+	_position_ai_dialog()
+
+
+func _on_ai_apply() -> void:
+	if _ai_busy or _ai_preview.is_empty():
+		return
+	var res: Dictionary = VisionTrace.apply_preview(_ai_preview, {})
+	if not bool(res.get("ok", false)):
+		_ai_show_error(str(res.get("error", "Nothing could be applied.")))
+		return
+	var wa := int(res.get("walls_applied", 0))
+	var oa := int(res.get("openings_applied", 0))
+	var errs: Array = res.get("errors", [])
+	_ai_preview = {}
+	_on_ai_close()
+	if errs.is_empty():
+		AppState.show_toast("success", "AI trace applied: %d wall%s, %d opening%s · Ctrl+Z undoes it" % [wa, "" if wa == 1 else "s", oa, "" if oa == 1 else "s"])
+	else:
+		AppState.show_toast("warning", "AI trace applied: %d wall(s), %d opening(s). %d item(s) skipped: %s" % [wa, oa, errs.size(), str(errs[0])])
