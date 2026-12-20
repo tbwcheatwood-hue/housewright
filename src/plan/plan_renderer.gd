@@ -338,6 +338,10 @@ func draw_all(canvas: CanvasItem, ctx: Dictionary) -> void:
 	if bool(ctx.get("irc_enabled", false)):
 		_draw_irc_overlay(canvas, ctx, project, active_id)
 
+	# 9c. MEP clash overlay (advisory; only while AppState.ui.clashOverlay is on).
+	if bool(ctx.get("clash_enabled", false)):
+		_draw_clash_overlay(canvas, ctx, project, active_id)
+
 	# 10. Last-change outline.
 	_draw_last_change(canvas, ctx, project)
 
@@ -1425,6 +1429,115 @@ func _draw_irc_card(canvas: CanvasItem, ctx: Dictionary, tip: Dictionary, canvas
 	pos.x = clampf(pos.x, 8.0, maxf(8.0, canvas_size.x - card_w - 8.0))
 	if pos.y + card_h > canvas_size.y - 8.0:
 		pos.y = maxf(8.0, bc.y - 14.0 - card_h)
+	var rect := Rect2(pos, Vector2(card_w, card_h))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.988, 0.972, 0.94, 0.98)
+	sb.border_color = col
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 10
+	sb.corner_radius_top_right = 10
+	sb.corner_radius_bottom_left = 10
+	sb.corner_radius_bottom_right = 10
+	sb.shadow_color = Color(0.05, 0.07, 0.05, 0.22)
+	sb.shadow_size = 8
+	sb.shadow_offset = Vector2(0, 3)
+	sb.anti_aliasing = true
+	canvas.draw_style_box(sb, rect)
+	_draw_text(canvas, head, rect.position + Vector2(pad, pad + 11.0), _font_bold, 11, col)
+	canvas.draw_multiline_string(_font_regular, rect.position + Vector2(pad, pad + 14.0 + 5.0 + 10.0), body, HORIZONTAL_ALIGNMENT_LEFT, text_w, 11, 4, Schema.C_INK)
+	_draw_text(canvas, foot_short, Vector2(rect.position.x + pad, rect.end.y - pad), _font_medium, 10, Schema.C_INK_SOFT)
+
+
+# ---------------------------------------------------------------------------
+# MEP clash overlay (Phase 3C): ring markers at clash world points, hover/selected card.
+# ---------------------------------------------------------------------------
+
+func _clash_severity_color(sev: String) -> Color:
+	if sev == "error":
+		return C_IRC_ERROR
+	if sev == "warning":
+		return C_IRC_WARNING
+	return C_IRC_INFO
+
+
+func _clash_screen_center(ctx: Dictionary, d: Dictionary) -> Vector2:
+	var wp = d.get("world_point", null)
+	var p2 := Vector2.ZERO
+	if wp is Vector3:
+		p2 = Vector2((wp as Vector3).x, (wp as Vector3).z)
+	else:
+		p2 = (d.get("world_rect", Rect2()) as Rect2).get_center()
+	return _w2s(ctx, p2)
+
+
+func _draw_clash_overlay(canvas: CanvasItem, ctx: Dictionary, _project: Dictionary, active_id: String) -> void:
+	var diags: Array = ctx.get("clash_diagnostics", [])
+	var sel_id := str(ctx.get("clash_selected", ""))
+	var hover_id := str(ctx.get("clash_hover", ""))
+	var active: Array = []
+	for d_any in diags:
+		if not (d_any is Dictionary):
+			continue
+		var d: Dictionary = d_any
+		var lid := str(d.get("level_id", ""))
+		if lid != "" and lid != active_id:
+			continue
+		active.append(d)
+	if active.is_empty():
+		return
+	for d_any in active:
+		var d: Dictionary = d_any
+		var did := str(d.get("id", ""))
+		var col := _clash_severity_color(str(d.get("severity", "warning")))
+		var c := _clash_screen_center(ctx, d)
+		var is_sel := did == sel_id
+		var is_hover := did == hover_id
+		var r := 12.0 if (is_sel or is_hover) else 10.0
+		if is_sel:
+			canvas.draw_circle(c, r + 6.0, Color(col, 0.2))
+			canvas.draw_arc(c, r + 4.0, 0.0, TAU, 28, col, 2.4, true)
+		canvas.draw_line(c + Vector2(-r - 5.0, 0.0), c + Vector2(-r * 0.45, 0.0), col, 2.0, true)
+		canvas.draw_line(c + Vector2(r * 0.45, 0.0), c + Vector2(r + 5.0, 0.0), col, 2.0, true)
+		canvas.draw_line(c + Vector2(0.0, -r - 5.0), c + Vector2(0.0, -r * 0.45), col, 2.0, true)
+		canvas.draw_line(c + Vector2(0.0, r * 0.45), c + Vector2(0.0, r + 5.0), col, 2.0, true)
+		canvas.draw_circle(c, r + 1.5, Schema.C_CARD)
+		canvas.draw_circle(c, r - 0.5, col)
+		var glyph := "x" if str(d.get("severity", "")) == "error" else "!"
+		_draw_text_centered(canvas, glyph, c + Vector2(0.0, 0.5), _font_bold, 12, Schema.C_CARD)
+	var tip_id := hover_id if hover_id != "" else sel_id
+	var tip: Dictionary = {}
+	for d_any in active:
+		var d: Dictionary = d_any
+		if str(d.get("id", "")) == tip_id:
+			tip = d
+			break
+	if tip.is_empty() or tip_id == "":
+		return
+	_draw_clash_card(canvas, ctx, tip)
+
+
+func _draw_clash_card(canvas: CanvasItem, ctx: Dictionary, tip: Dictionary) -> void:
+	var col := _clash_severity_color(str(tip.get("severity", "warning")))
+	var canvas_size: Vector2 = ctx.get("size", Vector2.ZERO)
+	var head := "MEP clash  ·  %s" % str(tip.get("title", ""))
+	var body := str(tip.get("message", ""))
+	var foot := "Suggested fix: %s" % str(tip.get("suggested_fix", ""))
+	var foot_short := foot if foot.length() <= 104 else foot.substr(0, 103) + "…"
+	var pad := 12.0
+	var card_w := clampf(maxf(300.0, _text_w(head, _font_bold, 11) + pad * 2.0), 260.0, maxf(260.0, canvas_size.x - 16.0))
+	var text_w := card_w - pad * 2.0
+	var body_size := _font_regular.get_multiline_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, text_w, 11)
+	var line_h := 11.0 * 1.45
+	var body_h := minf(body_size.y, line_h * 4.0 + 4.0)
+	var card_h := pad + 14.0 + 5.0 + body_h + 6.0 + 13.0 + pad
+	var bc := _clash_screen_center(ctx, tip)
+	var pos := Vector2(bc.x + 18.0, bc.y + 16.0)
+	pos.x = clampf(pos.x, 8.0, maxf(8.0, canvas_size.x - card_w - 8.0))
+	if pos.y + card_h > canvas_size.y - 8.0:
+		pos.y = maxf(8.0, bc.y - 16.0 - card_h)
 	var rect := Rect2(pos, Vector2(card_w, card_h))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.988, 0.972, 0.94, 0.98)

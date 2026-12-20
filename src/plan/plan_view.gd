@@ -19,9 +19,11 @@ signal hint_changed(text: String, is_error: bool)
 signal irc_diagnostic_clicked(id: String)
 signal underlay_calibration_picked(underlay_id: String, p1: Vector2, p2: Vector2)
 signal underlay_calibration_cancelled
+signal clash_clicked(id: String)
 
 const Geometry = preload("res://src/core/geometry.gd")
 const Schema = preload("res://src/core/schema.gd")
+const ClashDetector = preload("res://src/core/clash_detector.gd")
 const PlanRenderer = preload("res://src/plan/plan_renderer.gd")
 const PlanSnap = preload("res://src/plan/plan_snap.gd")
 const PlanUnderlay = preload("res://src/plan/plan_underlay.gd")
@@ -67,6 +69,11 @@ var _irc_enabled: bool = false
 var _irc_diags: Array = []
 var _irc_selected: String = ""
 var _irc_hover: String = ""
+var _clash_enabled: bool = false
+var _clash_diags: Array = []
+var _clash_selected: String = ""
+var _clash_hover: String = ""
+var _clash_focus_seen: String = ""
 
 
 func _ready() -> void:
@@ -142,9 +149,10 @@ func _notification(what: int) -> void:
 			fit_view()
 	elif what == NOTIFICATION_MOUSE_EXIT:
 		_mouse_in = false
-		if str(_hover.get("kind", "")) != "" or _irc_hover != "":
+		if str(_hover.get("kind", "")) != "" or _irc_hover != "" or _clash_hover != "":
 			_hover = {"kind": "", "id": ""}
 			_irc_hover = ""
+			_clash_hover = ""
 			_emit_hint_now()
 			queue_redraw()
 
@@ -156,6 +164,7 @@ func _on_workspace_changed(_ws: String) -> void:
 		_placement_type = ""
 		placement_cancelled.emit()
 	_irc_hover = ""
+	_clash_hover = ""
 	queue_redraw()
 
 
@@ -303,6 +312,97 @@ func _irc_rect_for(d: Dictionary) -> Rect2:
 func _irc_badge_screen(d: Dictionary) -> Vector2:
 	## Screen position of a finding's marker badge (top-left corner of its world rect, -9 px).
 	return world_to_screen(_irc_rect_for(d).position) + Vector2(-9.0, -9.0)
+
+
+# ---------------------------------------------------------------------------
+# MEP clash overlay (diagnostics come from HWClashDetector; toggled through
+# AppState.ui["clashOverlay"] and the Build View "MEP CHECK" panel)
+# ---------------------------------------------------------------------------
+
+func set_clash_overlay(enabled: bool) -> void:
+	## Shows or hides the MEP clash markers on the plan. Off leaves the plan unchanged.
+	if _clash_enabled == enabled:
+		return
+	_clash_enabled = enabled
+	if not enabled:
+		_clash_selected = ""
+		_clash_hover = ""
+	_emit_hint_now()
+	queue_redraw()
+
+func is_clash_overlay_enabled() -> bool:
+	return _clash_enabled
+
+func set_clash_diagnostics(clashes: Array) -> void:
+	## Replaces the clash markers drawn on the plan. Only clashes on the active level draw.
+	_clash_diags = clashes.duplicate()
+	if _clash_selected != "" and _clash_by_id(_clash_selected).is_empty():
+		_clash_selected = ""
+	if _clash_hover != "" and _clash_by_id(_clash_hover).is_empty():
+		_clash_hover = ""
+	queue_redraw()
+
+func refresh_clash_diagnostics() -> void:
+	## Recomputes clash diagnostics for the current project (only while the overlay is on).
+	if not _clash_enabled:
+		return
+	set_clash_diagnostics(ClashDetector.detect(AppState.project))
+
+func focus_clash(clash_id: String) -> bool:
+	## Highlights one clash on the plan and pans it into view when its marker is off-screen.
+	var d: Dictionary = _clash_by_id(clash_id)
+	if d.is_empty():
+		return false
+	if not _clash_enabled:
+		_clash_enabled = true
+		refresh_clash_diagnostics()
+	_clash_selected = clash_id
+	if size.x > 20.0 and size.y > 20.0:
+		var sp := _clash_marker_screen(d)
+		if sp.x < 24.0 or sp.y < 24.0 or sp.x > size.x - 24.0 or sp.y > size.y - 24.0:
+			_view_center = _clash_world_point(d)
+			_user_view = true
+	_emit_hint_now()
+	queue_redraw()
+	return true
+
+func clash_selected_id() -> String:
+	return _clash_selected
+
+func _clash_by_id(id: String) -> Dictionary:
+	for d in _clash_diags:
+		if d is Dictionary and str(d.get("id", "")) == id:
+			return d
+	return {}
+
+func _clash_world_point(d: Dictionary) -> Vector2:
+	var wp = d.get("world_point", null)
+	if wp is Vector3:
+		return Vector2((wp as Vector3).x, (wp as Vector3).z)
+	var r: Rect2 = d.get("world_rect", Rect2())
+	return r.get_center()
+
+func _clash_marker_screen(d: Dictionary) -> Vector2:
+	return world_to_screen(_clash_world_point(d))
+
+func _clash_badge_at(local: Vector2) -> String:
+	## Id of the clash marker under a local canvas point, or "" when none.
+	if not _clash_enabled:
+		return ""
+	var active_id := _active_level_id()
+	var best := ""
+	var best_dist := 16.0
+	for d in _clash_diags:
+		if not (d is Dictionary):
+			continue
+		var lid := str(d.get("level_id", ""))
+		if lid != "" and lid != active_id:
+			continue
+		var dist := _clash_marker_screen(d).distance_to(local)
+		if dist <= best_dist:
+			best_dist = dist
+			best = str(d.get("id", ""))
+	return best
 
 
 func _irc_badge_at(local: Vector2) -> String:
@@ -562,6 +662,11 @@ func _emit_hint_now() -> void:
 		if not hd.is_empty():
 			text = "IRC Check · %s · %s · click the marker to inspect" % [str(hd.get("code_ref", "")), str(hd.get("title", ""))]
 			err = false
+	if _clash_hover != "" and _drag.is_empty():
+		var cld: Dictionary = _clash_by_id(_clash_hover)
+		if not cld.is_empty():
+			text = "MEP clash · %s · click the marker to inspect" % str(cld.get("title", ""))
+			err = false
 	if text != _current_hint or err != _current_hint_error:
 		_current_hint = text
 		_current_hint_error = err
@@ -598,6 +703,8 @@ func _on_project_changed(reason: String) -> void:
 		_emit_hint_now()
 	elif reason == "edit":
 		_emit_hint_now()
+	if _clash_enabled:
+		refresh_clash_diagnostics()
 	queue_redraw()
 
 
@@ -625,6 +732,17 @@ func _on_state_changed() -> void:
 			_underlay.cancel_calibration()
 			underlay_calibration_cancelled.emit()
 		_irc_hover = ""
+		_clash_hover = ""
+	# MEP clash overlay (toggle lives in AppState.ui.clashOverlay).
+	var co := bool(AppState.ui.get("clashOverlay", false))
+	if co != _clash_enabled:
+		set_clash_overlay(co)
+		if co:
+			refresh_clash_diagnostics()
+	var cf := str(AppState.ui.get("clashFocus", ""))
+	if cf != "" and cf != _clash_focus_seen:
+		_clash_focus_seen = cf
+		focus_clash(cf)
 	if _drag.is_empty():
 		_emit_hint_now()
 	queue_redraw()
@@ -813,7 +931,12 @@ func _handle_key(event: InputEventKey) -> void:
 			accept_event()
 			return
 	if key == KEY_ESCAPE:
-		var had_interaction := _drag.size() > 0 or _placement_type != "" or _underlay.is_dragging() or _underlay.is_calibrating() or _any_tool_state()
+		var had_interaction := _drag.size() > 0 or _placement_type != "" or _underlay.is_dragging() or _underlay.is_calibrating() or _any_tool_state() or _clash_selected != "" or _clash_hover != ""
+		if _clash_selected != "" or _clash_hover != "":
+			_clash_selected = ""
+			_clash_hover = ""
+			_emit_hint_now()
+			queue_redraw()
 		cancel_interaction()
 		if not had_interaction:
 			AppState.clear_selection()
@@ -859,6 +982,15 @@ func _on_left_press(local: Vector2) -> void:
 		var active_tool = _active_tool()
 		if active_tool != null and bool(active_tool.on_left_press(local, world)):
 			_update_cursor()
+			_emit_hint_now()
+			queue_redraw()
+			return
+	if _clash_enabled:
+		var clash_hit := _clash_badge_at(local)
+		if clash_hit != "":
+			_clash_selected = clash_hit
+			clash_clicked.emit(clash_hit)
+			AppState.set_ui({"clashFocus": clash_hit})
 			_emit_hint_now()
 			queue_redraw()
 			return
@@ -1080,6 +1212,13 @@ func _update_hover(local: Vector2) -> void:
 		_irc_hover = new_irc
 		_emit_hint_now()
 		queue_redraw()
+	var new_clash := ""
+	if _clash_enabled and new_irc == "" and _tool == "select" and _placement_type == "" and _drag.is_empty() and not _pan_active:
+		new_clash = _clash_badge_at(local)
+	if new_clash != _clash_hover:
+		_clash_hover = new_clash
+		_emit_hint_now()
+		queue_redraw()
 	if _underlay.is_calibrating():
 		_hover = {"kind": "", "id": ""}
 	elif _tool != "select" or _placement_type != "" or not _drag.is_empty() or _pan_active:
@@ -1088,7 +1227,7 @@ func _update_hover(local: Vector2) -> void:
 			var active_tool = _active_tool()
 			if active_tool != null:
 				active_tool.on_mouse_move(local, screen_to_world(local))
-	elif _irc_hover != "":
+	elif _irc_hover != "" or _clash_hover != "":
 		_hover = {"kind": "", "id": ""}
 	else:
 		var hit := _hit_at(screen_to_world(local))
@@ -1103,7 +1242,7 @@ func _update_cursor() -> void:
 		mouse_default_cursor_shape = Control.CURSOR_CROSS
 	elif _space_down:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	elif _irc_hover != "":
+	elif _irc_hover != "" or _clash_hover != "":
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	elif _placement_type != "":
 		mouse_default_cursor_shape = Control.CURSOR_CROSS
@@ -1207,6 +1346,10 @@ func _draw() -> void:
 		"irc_diagnostics": _irc_diags,
 		"irc_selected": _irc_selected,
 		"irc_hover": _irc_hover,
+		"clash_enabled": _clash_enabled,
+		"clash_diagnostics": _clash_diags,
+		"clash_selected": _clash_selected,
+		"clash_hover": _clash_hover,
 	}
 	_renderer.draw_all(self, ctx)
 	var active_tool = _active_tool()

@@ -449,6 +449,19 @@ func set_build(patch: Dictionary) -> void:
 						if str(build["layers"].get(lid, "show")) != str(patch[k][lid]):
 							build["layers"][lid] = str(patch[k][lid])
 							changed = true
+			"mep":
+				# MEP sub-layers (electrical, plumbing, hvac): "show" or "hide" per system.
+				if not build.has("mep") or not (build["mep"] is Dictionary):
+					build["mep"] = {"electrical": "show", "plumbing": "show", "hvac": "show"}
+				if patch[k] is Dictionary:
+					for sys in patch[k]:
+						if not Schema.MEP_SYSTEMS.has(str(sys)):
+							continue
+						var raw_mep = patch[k][sys]
+						var mv := "show" if ((raw_mep is bool and bool(raw_mep)) or str(raw_mep) == "show") else "hide"
+						if str(build["mep"].get(str(sys), "show")) != mv:
+							build["mep"][str(sys)] = mv
+							changed = true
 			"section":
 				if not build.has("section"):
 					build["section"] = Schema.default_build()["section"]
@@ -485,6 +498,12 @@ func set_layer_mode(layer: String, mode: String) -> void:
 	if str(build.get("isolated", "")) != "" and str(build.get("isolated", "")) != layer:
 		patch["isolated"] = ""
 	set_build(patch)
+
+func set_mep_visible(system: String, visible: bool) -> void:
+	## Toggle one MEP sub-layer (electrical, plumbing, hvac) in Build View. View state only.
+	if not Schema.MEP_SYSTEMS.has(system):
+		return
+	set_build({"mep": {system: "show" if visible else "hide"}})
 
 func isolate_layer(layer: String) -> void:
 	if layer == "" or not Schema.LAYER_IDS.has(layer):

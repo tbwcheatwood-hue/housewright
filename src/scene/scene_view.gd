@@ -26,6 +26,7 @@ const Collision = preload("res://src/walkthrough/collision.gd")
 const CameraRig = preload("res://src/scene/camera_rig.gd")
 const SectionCut = preload("res://src/scene/section_cut.gd")
 const CaptureScript = preload("res://src/scene/capture_pipeline.gd")
+const ClashDetector = preload("res://src/core/clash_detector.gd")
 
 var project: Dictionary = {}
 var preview_project: Dictionary = {}
@@ -75,6 +76,14 @@ var _frame_times: Array = []
 var _frame_last_usec: int = 0
 var _stats := {"frames": 0}
 var _preview_active: bool = false
+
+# MEP clash overlay markers (Phase 3C): unshaded rings under World/ClashMarkers, never in
+# house_meshes or picking. Toggled through AppState.ui["clashOverlay"].
+var _clash_root: Node3D
+var _clash_enabled: bool = false
+var _clash_diags: Array = []
+var _clash_sig: String = ""
+var _clash_mats: Dictionary = {}
 
 # Capture flags live in the capture pipeline; these read-only views keep the settings code terse.
 var _photo_busy: bool:
@@ -146,6 +155,9 @@ func _setup_nodes() -> void:
 	preview_parent.name = "PreviewHouse"
 	preview_parent.visible = false
 	world_root.add_child(preview_parent)
+	_clash_root = Node3D.new()
+	_clash_root.name = "ClashMarkers"
+	world_root.add_child(_clash_root)
 	lights_root = Node3D.new()
 	lights_root.name = "Lights"
 	world_root.add_child(lights_root)
@@ -208,6 +220,7 @@ func _connect_state() -> void:
 	AppState.selection_changed.connect(_on_selection_changed)
 	AppState.workspace_changed.connect(_on_workspace_changed)
 	AppState.camera_requested.connect(_on_camera_requested)
+	AppState.state_changed.connect(_on_ui_state_changed)
 
 func _sync_all() -> void:
 	project = AppState.project.duplicate(true)
@@ -222,6 +235,7 @@ func _sync_all() -> void:
 	_rebuild_lights(project)
 	_apply_view_settings()
 	_apply_layer_state()
+	_sync_clash_overlay()
 	if not AppState.camera_request.is_empty():
 		_handle_camera_request(AppState.camera_request)
 	else:
@@ -345,6 +359,7 @@ func _on_project_changed(reason: String) -> void:
 	_rebuild_env(reason == "load")
 	_rebuild_house(project, false)
 	_rebuild_lights(project)
+	_sync_clash_overlay()
 	if was_preview:
 		_apply_view_settings()
 
@@ -402,6 +417,10 @@ func _apply_layer_state() -> void:
 		var eff: Dictionary = eff_layers.get(layer, {"alpha": 0.0, "role": 0, "ghost": false, "mode": "hide"})
 		var alpha: float = float(eff.get("alpha", 0.0))
 		var visible: bool = alpha > 0.008
+		# MEP sub-layers: a services mesh with meta hw_system hides with its sub-layer.
+		if visible and layer == "services" and m.has_meta("hw_system"):
+			if not Layers.mep_visible(b, str(m.get_meta("hw_system", ""))):
+				visible = false
 		if visible and bool(b.get("roofOff", false)) and bool(m.get_meta("hw_roof", false)):
 			visible = false
 		m.visible = visible
@@ -417,6 +436,86 @@ func _apply_layer_state() -> void:
 		m.visible = alpha2 > 0.008
 		if m.visible:
 			_set_instance(m, 0.0, bool(eff2.get("ghost", false)), alpha2, false)
+
+# ---------------------------------------------------------------------------
+# MEP clash overlay (Phase 3C)
+# ---------------------------------------------------------------------------
+
+func _clash_signature() -> String:
+	var p: Dictionary = project
+	return JSON.stringify(p.get("mepNodes", [])) + "|" + JSON.stringify(p.get("mepRuns", [])) + "|" + JSON.stringify(p.get("walls", [])) + "|" + JSON.stringify(p.get("openings", [])) + "|" + JSON.stringify(p.get("roofs", [])) + "|" + JSON.stringify(p.get("levels", []))
+
+func _on_ui_state_changed() -> void:
+	## State changes also carry view flags such as AppState.ui["clashOverlay"].
+	if not bool(AppState.ui.get("clashOverlay", false)) and not _clash_enabled:
+		return
+	_sync_clash_overlay()
+
+func _sync_clash_overlay() -> void:
+	if _clash_root == null:
+		return
+	var want: bool = bool(AppState.ui.get("clashOverlay", false))
+	if not want:
+		if _clash_enabled or not _clash_diags.is_empty() or _clash_root.get_child_count() > 0:
+			set_clash_overlay(false, [])
+		return
+	var sig: String = _clash_signature()
+	if _clash_enabled and sig == _clash_sig:
+		return
+	_clash_sig = sig
+	set_clash_overlay(true, ClashDetector.detect(project))
+
+func set_clash_overlay(enabled: bool, clashes: Array = []) -> void:
+	## Shows or hides 3D clash markers (small unshaded rings at each clash point). The markers
+	## live under World/ClashMarkers and are never part of house_meshes or picking.
+	_clash_enabled = enabled
+	_clash_diags = clashes.duplicate()
+	_rebuild_clash_markers()
+
+func clash_marker_count() -> int:
+	return _clash_root.get_child_count() if _clash_root != null else 0
+
+func _clash_marker_material(severity: String) -> StandardMaterial3D:
+	var key := "error" if severity == "error" else "warning"
+	if _clash_mats.has(key):
+		return _clash_mats[key]
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.no_depth_test = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.78, 0.26, 0.16) if key == "error" else Color(0.95, 0.62, 0.2)
+	mat.disable_receive_shadows = true
+	_clash_mats[key] = mat
+	return mat
+
+func _rebuild_clash_markers() -> void:
+	if _clash_root == null:
+		return
+	for c in _clash_root.get_children():
+		_clash_root.remove_child(c)
+		c.free()
+	if not _clash_enabled:
+		return
+	for c_v in _clash_diags:
+		if not (c_v is Dictionary):
+			continue
+		var c: Dictionary = c_v
+		var wp = c.get("world_point", null)
+		if not (wp is Vector3):
+			continue
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.085
+		ring.outer_radius = 0.135
+		ring.rings = 16
+		ring.ring_segments = 8
+		var marker := MeshInstance3D.new()
+		marker.mesh = ring
+		marker.material_override = _clash_marker_material(str(c.get("severity", "warning")))
+		marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		marker.position = wp as Vector3
+		marker.set_meta("hw_clash_id", str(c.get("id", "")))
+		_clash_root.add_child(marker)
+
 
 func _set_instance(m: GeometryInstance3D, role: float, ghost: bool, alpha: float, selected: bool) -> void:
 	## Per-node instance uniforms work for MeshInstance3D and MultiMeshInstance3D in Godot 4.8,

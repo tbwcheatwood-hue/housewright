@@ -43,6 +43,7 @@ const MemberLog = preload("res://src/scene/builders/member_log.gd")
 const RoofBuilder = preload("res://src/scene/builders/roof_builder.gd")
 const RoofSolver = preload("res://src/core/roof_solver.gd")
 const StructureBuilder = preload("res://src/scene/structure_builder.gd")
+const MEPBuilder = preload("res://src/scene/builders/mep_builder.gd")
 
 const DEFAULT_PRICES_PATH := "res://assets/data/unit_prices.default.json"
 const USER_PRICES_PATH := "user://unit_prices.json"
@@ -788,7 +789,8 @@ static func compute(project: Dictionary, opts: Dictionary = {}) -> Dictionary:
 			{"member": "pier", "level_ids": all_levels}
 		))
 
-	# MEP (estimates from project mepRuns).
+	# MEP (estimates from project mepRuns; electrical wire comes from the circuit summary,
+	# which counts 3 conductors per wire run just like WIRE_PER_RUN, grouped by circuit).
 	var wire_m: float = 0.0
 	var pipe_m: float = 0.0
 	var duct_m: float = 0.0
@@ -800,12 +802,12 @@ static func compute(project: Dictionary, opts: Dictionary = {}) -> Dictionary:
 		if rlen <= 0.0:
 			continue
 		var system: String = str(run.get("system", ""))
-		if system == "electrical":
-			wire_m += rlen * WIRE_PER_RUN
-		elif system == "plumbing":
+		if system == "plumbing":
 			pipe_m += rlen
 		elif system == "hvac":
 			duct_m += rlen
+	var elec_summary: Dictionary = MEPBuilder.electrical_summary(project)
+	wire_m = float(elec_summary.get("total_wire_m", 0.0))
 	if wire_m > 1e-6:
 		var cw: Dictionary = catalog_item(prices, "mep.wire")
 		(by_group["mep"] as Array).append(_base_section(

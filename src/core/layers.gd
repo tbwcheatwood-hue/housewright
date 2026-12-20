@@ -243,3 +243,59 @@ static func legend_text() -> String:
 
 static func disclaimer_text() -> String:
 	return "Curated demo sequence. Illustrative layers are for design exploration and education only — not a construction schedule, structural design or building instructions."
+
+# ---------------------------------------------------------------------------
+# MEP sub-layers (Phase 3C): the services layer splits into Electrical, Plumbing and HVAC.
+# State lives in the build dictionary as build["mep"] = {system: "show" | "hide"}; missing
+# entries default to "show". Services meshes carry meta "hw_system" (set by mep_builder.gd);
+# meshes without that meta follow the aggregate services layer only. None of these helpers
+# mutate their arguments or touch the project document.
+# ---------------------------------------------------------------------------
+
+const MEP_LAYERS := ["electrical", "plumbing", "hvac"]
+const MEP_LABELS := {"electrical": "Electrical", "plumbing": "Plumbing", "hvac": "HVAC"}
+const MEP_INFO := {
+	"electrical": "Panel, outlets, switches, fixtures and wire runs. Circuits are labelled 15A or 20A; loads are estimates.",
+	"plumbing": "Hot and cold supply lines, drains, vents and stacks. Slopes are shown as percentages.",
+	"hvac": "Supply and return duct runs with registers and equipment. Routes follow the plan points you draw.",
+}
+
+static func default_mep_state() -> Dictionary:
+	return {"electrical": "show", "plumbing": "show", "hvac": "show"}
+
+static func mep_state(build: Dictionary) -> Dictionary:
+	## Per-system mode ("show" or "hide") with missing entries defaulting to "show".
+	var out: Dictionary = default_mep_state()
+	var raw = build.get("mep", {})
+	if raw is Dictionary:
+		for system in MEP_LAYERS:
+			var mode := str((raw as Dictionary).get(system, "show"))
+			out[system] = "show" if mode == "show" else "hide"
+	return out
+
+static func mep_visible(build: Dictionary, system: String) -> bool:
+	## True when the MEP sub-layer is shown (and for unknown systems, so they never vanish).
+	if not MEP_LAYERS.has(system):
+		return true
+	return str(mep_state(build).get(system, "show")) == "show"
+
+static func mep_patch(system: String, visible: bool) -> Dictionary:
+	## Patch for AppState.set_build(): {"mep": {system: "show"|"hide"}}. Empty for unknown systems.
+	if not MEP_LAYERS.has(system):
+		return {}
+	return {"mep": {system: "show" if visible else "hide"}}
+
+static func set_mep_visible(build: Dictionary, system: String, visible: bool) -> Dictionary:
+	## Returns a copy of build with one MEP sub-layer set. Never mutates build.
+	var out: Dictionary = build.duplicate(true)
+	if not out.has("mep") or not (out["mep"] is Dictionary):
+		out["mep"] = default_mep_state()
+	if MEP_LAYERS.has(system):
+		out["mep"][system] = "show" if visible else "hide"
+	return out
+
+static func mep_label(system: String) -> String:
+	return str(MEP_LABELS.get(system, system.capitalize()))
+
+static func mep_info(system: String) -> String:
+	return str(MEP_INFO.get(system, ""))

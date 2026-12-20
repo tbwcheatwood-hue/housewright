@@ -9,6 +9,8 @@ const Schema = preload("res://src/core/schema.gd")
 const UIKit = preload("res://src/ui/uikit.gd")
 const Layers = preload("res://src/core/layers.gd")
 const Takeoff = preload("res://src/core/takeoff.gd")
+const MEPBuilder = preload("res://src/scene/builders/mep_builder.gd")
+const ClashDetector = preload("res://src/core/clash_detector.gd")
 
 const STAGE_LAYER := {
 	"site": "site", "foundation": "foundation", "framing": "framing",
@@ -23,6 +25,7 @@ const BOM_NOTE := "Prices are editable placeholder estimates, not quotes. Lumber
 
 var _syncing := false
 var _left_panel: PanelContainer
+var _left_scroll: ScrollContainer
 var _right_panel: PanelContainer
 var _timeline: PanelContainer
 
@@ -41,6 +44,17 @@ var _reveal_btn: Button
 var _mode_btns: Dictionary = {}
 var _mode_note: Label
 var _legend_btn: Button
+
+# --- MEP sub-layers and clash check (Phase 3C).
+var _mep_btns: Dictionary = {}
+var _clash_btn: Button
+var _clash_label: Label
+var _clash_detail: Label
+var _clash_list: VBoxContainer
+var _elec_label: Label
+var _clash_diags: Array = []
+var _clash_sig: String = ""
+var _clash_detail_id: String = ""
 
 var _note_dot: Panel
 var _note_title: Label
@@ -130,8 +144,18 @@ func _dot(color: Color, sz: float = 9.0) -> Panel:
 func _build_left() -> void:
 	_left_panel = UIKit.glass_panel(18, 15, 18)
 	add_child(_left_panel)
+	# The left panel content can grow (MEP rows, clash list, BOM); scroll it when it does not
+	# fit the window height instead of letting it run past the bottom of the screen.
+	_left_scroll = ScrollContainer.new()
+	_left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_left_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_left_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_left_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_left_panel.add_child(_left_scroll)
 	var outer := UIKit.vbox(7)
-	_left_panel.add_child(outer)
+	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_scroll.add_child(outer)
 	var tab_row := UIKit.hbox(5)
 	_tab_seq_btn = UIKit.compact_button("Sequence", true, true, 92, 11)
 	_tab_seq_btn.custom_minimum_size = Vector2(92, 28)
@@ -188,6 +212,27 @@ func _build_left() -> void:
 			btns[key] = b
 		_layer_btns[lid] = btns
 		v.add_child(row)
+	# MEP sub-layers under the Services layer.
+	var mep_box := UIKit.vbox(3)
+	for sys in Layers.MEP_LAYERS:
+		var mrow := UIKit.hbox(4)
+		var lead := UIKit.label("–", 10, MUTED, "regular")
+		lead.custom_minimum_size.x = 12.0
+		lead.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		mrow.add_child(lead)
+		mrow.add_child(_dot(_mep_color(str(sys)), 7.0))
+		var ml := UIKit.label(Layers.mep_label(str(sys)), 11, TEXT, "medium")
+		ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ml.tooltip_text = Layers.mep_info(str(sys))
+		mrow.add_child(ml)
+		var mb := UIKit.compact_button("On", false, true, 44.0, 10)
+		mb.custom_minimum_size = Vector2(46.0, 22.0)
+		mb.tooltip_text = "Show or hide %s in the 3D view." % Layers.mep_label(str(sys))
+		mb.pressed.connect(_on_mep_toggle.bind(str(sys)))
+		mrow.add_child(mb)
+		_mep_btns[str(sys)] = mb
+		mep_box.add_child(mrow)
+	v.add_child(mep_box)
 
 	v.add_child(UIKit.divider(Color(1, 1, 1, 0.1), false, 1.0))
 	v.add_child(_caption("SECTION PLANE"))
@@ -259,7 +304,36 @@ func _build_left() -> void:
 	_legend_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_legend_btn.pressed.connect(_on_legend_toggle)
 	v.add_child(_legend_btn)
+
+	v.add_child(UIKit.divider(Color(1, 1, 1, 0.1), false, 1.0))
+	v.add_child(_caption("MEP CHECK  ·  CLASHES & ELECTRICAL"))
+	var clash_row := UIKit.hbox(6)
+	_clash_btn = UIKit.compact_button("Clash overlay · Off", false, true, 0.0, 11)
+	_clash_btn.custom_minimum_size = Vector2(0, 28)
+	_clash_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clash_btn.tooltip_text = "Highlight MEP clashes on the plan and in the 3D view. Clashes are advisory design checks, not code approval."
+	_clash_btn.pressed.connect(_on_clash_toggle)
+	clash_row.add_child(_clash_btn)
+	_clash_label = UIKit.label("Off", 11, MUTED, "bold")
+	_clash_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_clash_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	clash_row.add_child(_clash_label)
+	v.add_child(clash_row)
+	_elec_label = UIKit.wrapped_label("", 10, MUTED, "regular", LEFT_W - 36.0)
+	v.add_child(_elec_label)
+	_clash_list = UIKit.vbox(3)
+	v.add_child(_clash_list)
+	_clash_detail = UIKit.wrapped_label("", 10, Schema.C_AMBER, "regular", LEFT_W - 36.0)
+	_clash_detail.visible = false
+	v.add_child(_clash_detail)
 	_build_bom(outer)
+
+func _mep_color(system: String) -> Color:
+	match system:
+		"electrical": return Color(0.83, 0.62, 0.3, 1.0)
+		"plumbing": return Color(0.31, 0.55, 0.74, 1.0)
+		"hvac": return Color(0.33, 0.55, 0.42, 1.0)
+	return Schema.C_MOSS
 
 func _layer_tip(label: String, key: String) -> String:
 	match key:
@@ -404,6 +478,8 @@ func _on_tab_pressed(tab: String) -> void:
 func _on_project_changed(reason: String) -> void:
 	if reason == "preview":
 		return
+	_clash_sig = ""
+	_clash_diags = []
 	if reason == "load":
 		_takeoff_cache = {}
 		_takeoff_prev = {}
@@ -808,7 +884,14 @@ func _fit(panel: PanelContainer, width: float) -> void:
 func _layout() -> void:
 	if _left_panel == null:
 		return
-	_fit(_left_panel, LEFT_W)
+	# Left panel: natural content height, clamped to the space above the window bottom.
+	var avail_h: float = maxf(240.0, size.y - 82.0 - 16.0)
+	var natural_h: float = 240.0
+	if _left_scroll != null and _left_scroll.get_child_count() > 0:
+		natural_h = (_left_scroll.get_child(0) as Control).get_combined_minimum_size().y + 30.0
+	var left_h: float = minf(maxf(natural_h, 200.0), avail_h)
+	_left_panel.custom_minimum_size = Vector2(LEFT_W, left_h)
+	_left_panel.size = Vector2(LEFT_W, left_h)
 	_left_panel.position = Vector2(18.0, 82.0)
 	_fit(_right_panel, RIGHT_W)
 	_right_panel.position = Vector2(maxf(18.0, size.x - RIGHT_W - 18.0), 82.0)
@@ -860,6 +943,12 @@ func _refresh() -> void:
 			UIKit.retint_compact(btns[k], active, true)
 			btns[k].disabled = (iso != "" and iso != lid)
 		UIKit.retint_compact(btns["iso"], iso == lid, true)
+	# MEP sub-layers (electrical, plumbing, hvac under services).
+	for sys in _mep_btns:
+		var mon := Layers.mep_visible(b, str(sys))
+		UIKit.retint_compact(_mep_btns[sys], mon, true)
+		(_mep_btns[sys] as Button).text = "On" if mon else "Off"
+		(_mep_btns[sys] as Button).disabled = (iso != "" and iso != "services")
 	# Section
 	var sec: Dictionary = b.get("section", Schema.default_build()["section"])
 	var sec_on := bool(sec.get("enabled", false))
@@ -908,6 +997,7 @@ func _refresh() -> void:
 		UIKit.retint_compact(_chip_btns[i], int(info.get("index", 5)) == i, true)
 	var prose_pct := int(round(idx / 5.0 * 100.0))
 	_timeline_note.text = "Curated demo sequence — illustrative layers are for design exploration and education only, not a construction schedule or building instructions.  ·  Timeline %d%%" % prose_pct
+	_update_mep_check_ui()
 	_syncing = false
 	if _bom_box != null and _bom_box.visible:
 		_update_bom_summary()
@@ -922,6 +1012,103 @@ func _on_layer_mode(lid: String, mode: String) -> void:
 
 func _on_iso(lid: String) -> void:
 	AppState.isolate_layer(lid)
+
+func _on_mep_toggle(system: String) -> void:
+	AppState.set_mep_visible(system, not Layers.mep_visible(AppState.build, system))
+
+func _on_clash_toggle() -> void:
+	var on := not bool(AppState.ui.get("clashOverlay", false))
+	if not on:
+		_clash_detail_id = ""
+	AppState.set_ui({"clashOverlay": on, "clashFocus": ""})
+	_refresh()
+
+func _clash_ui_signature() -> String:
+	var p: Dictionary = AppState.project
+	return JSON.stringify(p.get("mepNodes", [])) + "|" + JSON.stringify(p.get("mepRuns", [])) + "|" + JSON.stringify(p.get("walls", [])) + "|" + JSON.stringify(p.get("openings", [])) + "|" + JSON.stringify(p.get("roofs", [])) + "|" + JSON.stringify(p.get("levels", []))
+
+func _update_mep_check_ui() -> void:
+	## Refreshes the MEP check block: clash overlay state, electrical summary and clash rows.
+	if _clash_btn == null:
+		return
+	var overlay_on := bool(AppState.ui.get("clashOverlay", false))
+	UIKit.retint_compact(_clash_btn, overlay_on, true)
+	_clash_btn.text = "Clash overlay · %s" % ("On" if overlay_on else "Off")
+	var diags: Array = []
+	if overlay_on:
+		var sig := _clash_ui_signature()
+		if sig != _clash_sig or _clash_diags.is_empty():
+			_clash_sig = sig
+			_clash_diags = ClashDetector.detect(AppState.project)
+		diags = _clash_diags
+		var sm: Dictionary = ClashDetector.summary(diags)
+		if diags.is_empty():
+			_clash_label.text = "No clashes"
+			_clash_label.add_theme_color_override("font_color", Schema.C_OK)
+		else:
+			_clash_label.text = "%d clash%s" % [diags.size(), "" if diags.size() == 1 else "es"]
+			_clash_label.tooltip_text = "%d error(s), %d warning(s). Click the rows below or the plan markers to inspect." % [int(sm.get("errors", 0)), int(sm.get("warnings", 0))]
+			_clash_label.add_theme_color_override("font_color", Schema.C_ERROR if int(sm.get("errors", 0)) > 0 else Schema.C_AMBER)
+	else:
+		_clash_label.text = "Off"
+		_clash_label.add_theme_color_override("font_color", MUTED)
+	# Electrical summary line.
+	var e_sum: Dictionary = MEPBuilder.electrical_summary(AppState.project)
+	var ec: int = (e_sum.get("circuits", []) as Array).size()
+	if int(e_sum.get("node_count", 0)) == 0 and int(e_sum.get("run_count", 0)) == 0:
+		_elec_label.text = "Electrical: none yet — add fixtures with the MEP tool in Plan."
+	else:
+		var line := "Electrical · %d circuit%s · %.0f W · %.1f m wire" % [ec, "" if ec == 1 else "s", float(e_sum.get("total_load_w", 0.0)), float(e_sum.get("total_wire_m", 0.0))]
+		var over: Array = e_sum.get("overloaded", [])
+		if not over.is_empty():
+			line += " · overloaded: %s" % ", ".join(over)
+		_elec_label.text = line
+	# Clash rows (only while the overlay is on).
+	if _clash_list != null:
+		for c in _clash_list.get_children():
+			_clash_list.remove_child(c)
+			c.queue_free()
+		if overlay_on and not diags.is_empty():
+			var shown: int = mini(diags.size(), 6)
+			for i in shown:
+				var d: Dictionary = diags[i]
+				var sev := str(d.get("severity", "warning"))
+				var row_b := UIKit.compact_button("%s  %s" % ["!" if sev == "error" else "•", str(d.get("title", "Clash"))], false, true, 0.0, 10)
+				row_b.custom_minimum_size = Vector2(0, 24)
+				row_b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				row_b.clip_text = true
+				row_b.tooltip_text = "%s\nSuggested fix: %s" % [str(d.get("message", "")), str(d.get("suggested_fix", ""))]
+				row_b.pressed.connect(_on_clash_row.bind(str(d.get("id", ""))))
+				_clash_list.add_child(row_b)
+			if diags.size() > shown:
+				_clash_list.add_child(UIKit.label("+ %d more on the plan" % (diags.size() - shown), 10, MUTED, "regular"))
+	if _clash_detail != null:
+		var det: Dictionary = {}
+		for d_v in diags:
+			if d_v is Dictionary and str((d_v as Dictionary).get("id", "")) == _clash_detail_id:
+				det = d_v
+				break
+		if det.is_empty():
+			_clash_detail.visible = false
+		else:
+			_clash_detail.visible = true
+			_clash_detail.text = "%s — %s  Fix: %s" % [str(det.get("title", "")), str(det.get("message", "")), str(det.get("suggested_fix", ""))]
+
+func _on_clash_row(id: String) -> void:
+	var d: Dictionary = {}
+	for c_v in _clash_diags:
+		if c_v is Dictionary and str((c_v as Dictionary).get("id", "")) == id:
+			d = c_v
+			break
+	if d.is_empty():
+		return
+	_clash_detail_id = id
+	var lid := str(d.get("level_id", ""))
+	if lid != "" and str(AppState.ui.get("activeLevelId", "")) != lid:
+		AppState.set_active_level(lid)
+	AppState.set_selection(str(d.get("entity_kind", "")), str(d.get("entity_id", "")))
+	AppState.set_ui({"clashFocus": id})
+	_refresh()
 
 func _on_section_toggle() -> void:
 	var sec: Dictionary = AppState.build.get("section", {})
