@@ -15,6 +15,11 @@ static func build() -> Dictionary:
 		"description": "An original cedar-clad cabin on a wooded lot. A dark standing-seam gable roof shelters an open kitchen and living room, with a broad deck facing the trees.",
 		"displayUnits": "imperial",
 		"builtIn": true,
+		"levels": HWSchema.default_levels(),
+		"stairs": [],
+		"mepNodes": [],
+		"mepRuns": [],
+		"underlays": [],
 		"walls": _walls(),
 		"openings": _openings(),
 		"rooms": _rooms(),
@@ -32,7 +37,8 @@ static func build() -> Dictionary:
 			"path": {"start": [0.4, 7.9], "end": [1.4, 24.0], "width": 1.75},
 		},
 	}
-	return p
+	# Schema v2: adds levelId to every levelled entity and the IFC entityType tag.
+	return HWSchema.normalise_v2(p)
 
 static func _walls() -> Array:
 	return [

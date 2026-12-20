@@ -20,6 +20,16 @@ const Cabin = preload("res://src/core/cabin.gd")
 
 const MAX_HISTORY := 80
 const PREFS_PATH := "user://settings.cfg"
+const OPENING_KINDS := ["door", "window", "slider", "opening"]
+const COMMAND_NAMES := [
+	"add_level", "update_level", "remove_level", "set_active_level",
+	"upsert_wall", "remove_wall",
+	"place_opening", "update_opening", "remove_opening",
+	"place_furniture", "move_furniture", "remove_furniture",
+	"place_stair", "remove_stair",
+	"place_mep", "remove_mep",
+	"upsert_underlay", "remove_underlay",
+]
 
 var project: Dictionary = {}
 var preview: Dictionary = {}
@@ -101,6 +111,7 @@ func load_project(p: Dictionary, path: String = "", opts: Dictionary = {}) -> vo
 	ui = Schema.default_ui()
 	ui["tourDone"] = keep_tour_done
 	ui["activeBookmarkId"] = str(project.get("planCameraId", "cam-plan"))
+	ui["activeLevelId"] = Schema.first_level_id(project)
 	workspace = str(opts.get("workspace", "plan"))
 	_refresh_missing_assets()
 	_save_prefs()
@@ -120,10 +131,9 @@ func _camera_after_load() -> void:
 	focus_bookmark(str(project.get("planCameraId", "cam-plan")), {"immediate": true, "duration": 0.0, "lighting": false})
 
 func _normalise(p: Dictionary) -> Dictionary:
-	var out := p
-	for key in ["walls", "openings", "rooms", "furniture", "decks", "roofs", "cameras"]:
-		if not out.has(key) or not (out[key] is Array):
-			out[key] = []
+	## State-level normalisation: schema v2 structure (levels, levelId, entityType, new
+	## collections) plus the project defaults the app relies on. Never changes geometry.
+	var out: Dictionary = Schema.normalise_v2(p)
 	if not out.has("site") or not (out["site"] is Dictionary):
 		out["site"] = {"radius": 46.0, "treeCount": 120, "seed": 23, "clearingRadius": 11.6}
 	if str(out.get("displayUnits", "")) != "metric":
@@ -132,7 +142,7 @@ func _normalise(p: Dictionary) -> Dictionary:
 		out["planCameraId"] = str(out["cameras"][0].get("id", "cam-plan"))
 	if str(out.get("defaultCameraId", "")) == "" and not out["cameras"].is_empty():
 		out["defaultCameraId"] = str(out["cameras"][0].get("id", "cam-approach"))
-	if not out.has("schemaVersion"):
+	if int(out.get("schemaVersion", 0)) < Schema.SCHEMA_VERSION:
 		out["schemaVersion"] = Schema.SCHEMA_VERSION
 	return out
 
@@ -295,6 +305,16 @@ func set_selection(kind: String, id: String) -> void:
 
 func clear_selection() -> void:
 	set_selection("", "")
+
+func set_active_level(id: String) -> bool:
+	## Active plan level. View state only: it is not written into the project and not undoable.
+	if Schema.level_by_id(project, id).is_empty():
+		return false
+	if str(ui.get("activeLevelId", "")) == id:
+		return true
+	ui["activeLevelId"] = id
+	state_changed.emit()
+	return true
 
 func selected() -> Dictionary:
 	return selection
@@ -645,3 +665,726 @@ func set_display_units(units: String) -> void:
 	var next := project.duplicate(true)
 	next["displayUnits"] = units
 	commit_project(next, "Change display units", {})
+
+# ---------------------------------------------------------------------------
+# Transactional command dispatch
+# One entry point for project mutations. UI edits and external callers (MCP / JSON-RPC)
+# share the same validation and the same undo/redo stack through commit_project().
+# ---------------------------------------------------------------------------
+
+func dispatch_command(op: String, args: Dictionary = {}) -> Dictionary:
+	## Runs one command and returns {ok: bool, error: String, detail: Dictionary}.
+	## Mutating ops (undoable through undo()/redo()):
+	##   add_level {id?, name?, elevation_mm?, ceiling_height_mm?, floor_thickness_mm?,
+	##              foundation_type?, index?} -> detail.id
+	##   update_level {id, name?, elevation_mm?, ceiling_height_mm?, floor_thickness_mm?, foundation_type?}
+	##   remove_level {id} (refused for the last level or a level that still has entities)
+	##   upsert_wall {id?, name?, a?, b?, thickness?, height?, kind?, exteriorMaterial?,
+	##                interiorMaterial?, accent?, featured?, levelId?} -> detail.id
+	##   remove_wall {id} (also removes the openings attached to it)
+	##   place_opening {id?, wallId, kind, offset, width, height, sill?, label?, swing?, hinge?, gable?}
+	##   update_opening {id, offset?, width?, height?, sill?, label?, swing?, hinge?, kind?, gable?, wallId?}
+	##   remove_opening {id}
+	##   place_furniture {id?, type?, name?, position, rotation?, width?, depth?, height?, material?,
+	##                    elevation?, levelId?, variant?, collision?, asset?}
+	##   move_furniture {id, position?, rotation?}
+	##   remove_furniture {id}
+	##   place_stair {id?, name?, kind?, position, rotation?, width?, run?, rise?, risers?, treads?,
+	##                direction?, landing?, well?, handrails?, levelId?}
+	##   remove_stair {id}
+	##   place_mep {type: "node"|"run", system, kind, levelId?, ...}
+	##               node: position [x, z], elevation?, rotation?, circuit?, load_w?, notes?
+	##               run:  points [[x, z], ...], elevation?, diameter_mm?, slope?, circuit?, notes?
+	##   remove_mep {id, type?}
+	##   upsert_underlay {id?, name?, path?, position?, size?, rotation?, opacity?, locked?,
+	##                    calibrated?, scale?, origin?, levelId?}
+	##   remove_underlay {id}
+	## Non-mutating: set_active_level {id} (view state only, not undoable).
+	match op:
+		"add_level": return _cmd_add_level(args)
+		"update_level": return _cmd_update_level(args)
+		"remove_level": return _cmd_remove_level(args)
+		"set_active_level": return _cmd_set_active_level(args)
+		"upsert_wall": return _cmd_upsert_wall(args)
+		"remove_wall": return _cmd_remove_wall(args)
+		"place_opening": return _cmd_place_opening(args)
+		"update_opening": return _cmd_update_opening(args)
+		"remove_opening": return _cmd_remove_opening(args)
+		"place_furniture": return _cmd_place_furniture(args)
+		"move_furniture": return _cmd_move_furniture(args)
+		"remove_furniture": return _cmd_remove_furniture(args)
+		"place_stair": return _cmd_place_stair(args)
+		"remove_stair": return _cmd_remove_stair(args)
+		"place_mep": return _cmd_place_mep(args)
+		"remove_mep": return _cmd_remove_mep(args)
+		"upsert_underlay": return _cmd_upsert_underlay(args)
+		"remove_underlay": return _cmd_remove_underlay(args)
+		_: return _cmd_result(false, "Unknown command: %s" % op)
+
+# --- Command helpers ---------------------------------------------------------
+
+func _cmd_result(ok: bool, error: String = "", detail: Dictionary = {}) -> Dictionary:
+	return {"ok": ok, "error": error, "detail": detail}
+
+func _do_commit(next: Dictionary, label: String, affected: Dictionary = {}) -> Dictionary:
+	var res: Dictionary = commit_project(next, label, affected)
+	if not bool(res.get("ok", false)):
+		var errs: Array = res.get("errors", [])
+		var msg := "The change was rejected."
+		if not errs.is_empty() and errs[0] is Dictionary:
+			msg = str((errs[0] as Dictionary).get("message", msg))
+		return _cmd_result(false, msg, {"issues": res.get("issues", [])})
+	return _cmd_result(true, "", {"unchanged": bool(res.get("unchanged", false)), "label": label})
+
+func _index_of_id(items: Array, id: String) -> int:
+	if id == "":
+		return -1
+	for i in items.size():
+		var it = items[i]
+		if it is Dictionary and str((it as Dictionary).get("id", "")) == id:
+			return i
+	return -1
+
+func _has_id(items: Array, id: String) -> bool:
+	return _index_of_id(items, id) >= 0
+
+func _unique_id(p: Dictionary, collection: String, prefix: String) -> String:
+	var items: Array = p.get(collection, [])
+	var n := items.size() + 1
+	var candidate := "%s-%d" % [prefix, n]
+	while _has_id(items, candidate):
+		n += 1
+		candidate = "%s-%d" % [prefix, n]
+	return candidate
+
+func _vec2_or_empty(v) -> Array:
+	if v is Vector2:
+		var vv: Vector2 = v
+		return [snappedf(vv.x, 0.0001), snappedf(vv.y, 0.0001)]
+	if v is Array and (v as Array).size() >= 2:
+		var arr: Array = v
+		var ax = arr[0]
+		var az = arr[1]
+		if (ax is int or ax is float) and (az is int or az is float):
+			return [snappedf(float(ax), 0.0001), snappedf(float(az), 0.0001)]
+	return []
+
+func _vec2_list_or_empty(v) -> Array:
+	if not (v is Array) or (v as Array).size() < 2:
+		return []
+	var out: Array = []
+	for p in (v as Array):
+		var pt := _vec2_or_empty(p)
+		if pt.is_empty():
+			return []
+		out.append(pt)
+	return out
+
+func _is_number(v) -> bool:
+	return v is int or v is float
+
+func _resolve_level_arg(p: Dictionary, args: Dictionary, key: String = "levelId") -> Dictionary:
+	var raw := str(args.get(key, "")).strip_edges()
+	if raw != "":
+		if Schema.level_by_id(p, raw).is_empty():
+			return {"ok": false, "levelId": "", "error": "Level “%s” was not found." % raw}
+		return {"ok": true, "levelId": raw, "error": ""}
+	var active: Dictionary = Schema.active_level(p, ui)
+	return {"ok": true, "levelId": str(active.get("id", Schema.default_level_id())), "error": ""}
+
+# --- Level commands ----------------------------------------------------------
+
+func _cmd_add_level(args: Dictionary) -> Dictionary:
+	var next: Dictionary = project.duplicate(true)
+	var levels: Array = next.get("levels", [])
+	var name := str(args.get("name", "")).strip_edges()
+	var id := str(args.get("id", "")).strip_edges()
+	if id == "":
+		id = _unique_id(next, "levels", "level")
+		if name != "":
+			var slug := name.to_lower().replace(" ", "-")
+			if slug != "" and not _has_id(levels, slug):
+				id = slug
+		else:
+			name = "Level %d" % (levels.size() + 1)
+	elif _has_id(levels, id):
+		return _cmd_result(false, "A level with the ID “%s” already exists." % id)
+	if name == "":
+		name = "Level %d" % (levels.size() + 1)
+	var level: Dictionary = Schema.make_level(
+		id,
+		name,
+		int(round(float(args.get("elevation_mm", 300)))),
+		int(round(float(args.get("ceiling_height_mm", 2700)))),
+		int(round(float(args.get("floor_thickness_mm", 300)))),
+		str(args.get("foundation_type", "slab-on-grade"))
+	)
+	var insert_at: int = clampi(int(round(float(args.get("index", levels.size())))), 0, levels.size())
+	levels.insert(insert_at, level)
+	next["levels"] = levels
+	var res: Dictionary = _do_commit(next, "Add level", {"level": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_update_level(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	var levels: Array = next.get("levels", [])
+	var idx := _index_of_id(levels, id)
+	if idx < 0:
+		return _cmd_result(false, "Level “%s” was not found." % id)
+	var merged: Dictionary = (levels[idx] as Dictionary).duplicate(true)
+	if args.has("name"):
+		merged["name"] = str(args["name"])
+	if args.has("foundation_type"):
+		var ft := str(args["foundation_type"])
+		if not Schema.FOUNDATION_TYPES.has(ft):
+			return _cmd_result(false, "Unknown foundation type: %s." % ft)
+		merged["foundation_type"] = ft
+	for key in ["elevation_mm", "ceiling_height_mm", "floor_thickness_mm"]:
+		if args.has(key) and _is_number(args[key]):
+			merged[key] = int(round(float(args[key])))
+	var level: Dictionary = Schema.normalise_level(merged, id)
+	level["id"] = id
+	levels[idx] = level
+	next["levels"] = levels
+	var res: Dictionary = _do_commit(next, "Update level", {"level": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_remove_level(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	var levels: Array = next.get("levels", [])
+	if _index_of_id(levels, id) < 0:
+		return _cmd_result(false, "Level “%s” was not found." % id)
+	if levels.size() <= 1:
+		return _cmd_result(false, "A project needs at least one level.")
+	for key in Schema.LEVELED_COLLECTIONS:
+		for e in next.get(key, []):
+			if e is Dictionary and str((e as Dictionary).get("levelId", "")) == id:
+				return _cmd_result(false, "Level “%s” still has %s on it. Move or remove them first." % [id, str(key)])
+	next["levels"] = levels.filter(func(l): return str((l as Dictionary).get("id", "")) != id)
+	var res: Dictionary = _do_commit(next, "Remove level", {"level": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_set_active_level(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	if Schema.level_by_id(project, id).is_empty():
+		return _cmd_result(false, "Level “%s” was not found." % id)
+	set_active_level(id)
+	return _cmd_result(true, "", {"id": id})
+
+# --- Wall commands -----------------------------------------------------------
+
+func _cmd_upsert_wall(args: Dictionary) -> Dictionary:
+	var next: Dictionary = project.duplicate(true)
+	var walls: Array = next.get("walls", [])
+	var id := str(args.get("id", "")).strip_edges()
+	var idx := _index_of_id(walls, id)
+	var is_new := idx < 0
+	if is_new and id == "":
+		id = _unique_id(next, "walls", "wall")
+	if args.has("kind") and not ["exterior", "interior"].has(str(args["kind"])):
+		return _cmd_result(false, "Wall kind must be “exterior” or “interior”.")
+	if args.has("levelId") and str(args["levelId"]).strip_edges() != "" and Schema.level_by_id(next, str(args["levelId"]).strip_edges()).is_empty():
+		return _cmd_result(false, "Level “%s” was not found." % str(args["levelId"]))
+	var wall: Dictionary
+	if is_new:
+		var lv := _resolve_level_arg(next, args)
+		if not bool(lv["ok"]):
+			return _cmd_result(false, str(lv["error"]))
+		var lid := str(lv["levelId"])
+		var level: Dictionary = Schema.level_by_id(next, lid)
+		var ceiling := Schema.level_ceiling_m(level) if not level.is_empty() else 2.7
+		wall = {
+			"id": id,
+			"name": str(args.get("name", "Wall %s" % id)),
+			"a": [0.0, 0.0],
+			"b": [1.0, 0.0],
+			"thickness": 0.12,
+			"height": snappedf(ceiling, 0.01),
+			"kind": "interior",
+			"exteriorMaterial": "plaster",
+			"interiorMaterial": "plaster",
+			"levelId": lid,
+			"entityType": "Wall",
+		}
+	else:
+		wall = (walls[idx] as Dictionary).duplicate(true)
+		if args.has("levelId") and str(args["levelId"]).strip_edges() != "":
+			wall["levelId"] = str(args["levelId"]).strip_edges()
+	for key in ["name", "kind", "exteriorMaterial", "interiorMaterial"]:
+		if args.has(key):
+			wall[key] = str(args[key])
+	for key in ["thickness", "height"]:
+		if args.has(key):
+			if not _is_number(args[key]):
+				return _cmd_result(false, "Wall %s must be a number in metres." % key)
+			wall[key] = snappedf(float(args[key]), 0.0001)
+	for key in ["a", "b"]:
+		if args.has(key):
+			var pt := _vec2_or_empty(args[key])
+			if pt.is_empty():
+				return _cmd_result(false, "Wall %s must be [x, z] in metres." % key)
+			wall[key] = pt
+	if args.has("accent"):
+		if args["accent"] is Dictionary:
+			wall["accent"] = (args["accent"] as Dictionary).duplicate(true)
+		elif args["accent"] == null:
+			wall.erase("accent")
+	if args.has("featured"):
+		wall["featured"] = bool(args["featured"])
+	wall["entityType"] = "Wall"
+	if str(wall.get("levelId", "")) == "":
+		wall["levelId"] = Schema.first_level_id(next)
+	if is_new:
+		walls.append(wall)
+	else:
+		walls[idx] = wall
+	next["walls"] = walls
+	var res: Dictionary = _do_commit(next, "Add wall" if is_new else "Edit wall", {"wall": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_remove_wall(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	var walls: Array = next.get("walls", [])
+	if _index_of_id(walls, id) < 0:
+		return _cmd_result(false, "Wall “%s” was not found." % id)
+	next["walls"] = walls.filter(func(w): return str((w as Dictionary).get("id", "")) != id)
+	next["openings"] = next.get("openings", []).filter(func(o): return str((o as Dictionary).get("wallId", "")) != id)
+	var res: Dictionary = _do_commit(next, "Remove wall", {"wall": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+# --- Opening commands --------------------------------------------------------
+
+func _opening_default_label(kind: String) -> String:
+	match kind:
+		"door": return "Door"
+		"window": return "Window"
+		"slider": return "Sliding glass doors"
+	return "Opening"
+
+func _cmd_place_opening(args: Dictionary) -> Dictionary:
+	var next: Dictionary = project.duplicate(true)
+	var openings: Array = next.get("openings", [])
+	var wall_id := str(args.get("wallId", ""))
+	if Geometry.find_wall(next, wall_id).is_empty():
+		return _cmd_result(false, "Wall “%s” was not found." % wall_id)
+	var kind := str(args.get("kind", ""))
+	if not OPENING_KINDS.has(kind):
+		return _cmd_result(false, "Opening kind must be door, window, slider or opening.")
+	for key in ["offset", "width", "height"]:
+		if not args.has(key) or not _is_number(args[key]):
+			return _cmd_result(false, "An opening needs a numeric %s." % key)
+	if args.has("sill") and not _is_number(args["sill"]):
+		return _cmd_result(false, "An opening sill must be a number in metres.")
+	var id := str(args.get("id", "")).strip_edges()
+	if id == "":
+		id = _unique_id(next, "openings", "opening")
+	elif _has_id(openings, id):
+		return _cmd_result(false, "An opening with the ID “%s” already exists." % id)
+	var o: Dictionary = {
+		"id": id,
+		"wallId": wall_id,
+		"kind": kind,
+		"offset": snappedf(float(args["offset"]), 0.0001),
+		"width": snappedf(float(args["width"]), 0.0001),
+		"height": snappedf(float(args["height"]), 0.0001),
+		"sill": snappedf(float(args.get("sill", 0.0)), 0.0001),
+		"label": str(args.get("label", _opening_default_label(kind))),
+		"swing": str(args.get("swing", "north")),
+		"hinge": str(args.get("hinge", "start")),
+		"gable": bool(args.get("gable", false)),
+	}
+	if float(o["width"]) <= 0.0 or float(o["height"]) <= 0.0:
+		return _cmd_result(false, "An opening needs a positive width and height.")
+	o["entityType"] = Schema.entity_type_of("openings", o)
+	openings.append(o)
+	next["openings"] = openings
+	var res: Dictionary = _do_commit(next, "Place opening", {"opening": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_update_opening(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	var openings: Array = next.get("openings", [])
+	var idx := _index_of_id(openings, id)
+	if idx < 0:
+		return _cmd_result(false, "Opening “%s” was not found." % id)
+	var o: Dictionary = (openings[idx] as Dictionary).duplicate(true)
+	if args.has("kind"):
+		if not OPENING_KINDS.has(str(args["kind"])):
+			return _cmd_result(false, "Opening kind must be door, window, slider or opening.")
+		o["kind"] = str(args["kind"])
+	for key in ["offset", "width", "height", "sill"]:
+		if args.has(key):
+			if not _is_number(args[key]):
+				return _cmd_result(false, "Opening %s must be a number in metres." % key)
+			o[key] = snappedf(float(args[key]), 0.0001)
+	for key in ["label", "swing", "hinge", "wallId"]:
+		if args.has(key):
+			o[key] = str(args[key])
+	if args.has("gable"):
+		o["gable"] = bool(args["gable"])
+	o["entityType"] = Schema.entity_type_of("openings", o)
+	openings[idx] = o
+	next["openings"] = openings
+	var res: Dictionary = _do_commit(next, "Edit opening", {"opening": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_remove_opening(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	var openings: Array = next.get("openings", [])
+	if _index_of_id(openings, id) < 0:
+		return _cmd_result(false, "Opening “%s” was not found." % id)
+	next["openings"] = openings.filter(func(o): return str((o as Dictionary).get("id", "")) != id)
+	var res: Dictionary = _do_commit(next, "Remove opening", {"opening": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+# --- Furniture commands ------------------------------------------------------
+
+func _cmd_place_furniture(args: Dictionary) -> Dictionary:
+	var pos := _vec2_or_empty(args.get("position", null))
+	if pos.is_empty():
+		return _cmd_result(false, "Furniture needs a position [x, z] in metres.")
+	var next: Dictionary = project.duplicate(true)
+	var items: Array = next.get("furniture", [])
+	var id := str(args.get("id", "")).strip_edges()
+	if id == "":
+		id = _unique_id(next, "furniture", "furniture")
+	elif _has_id(items, id):
+		return _cmd_result(false, "Furniture “%s” already exists. Use move_furniture to change it." % id)
+	var lv := _resolve_level_arg(next, args)
+	if not bool(lv["ok"]):
+		return _cmd_result(false, str(lv["error"]))
+	var width := float(args.get("width", 0.6))
+	var depth := float(args.get("depth", 0.6))
+	var height := float(args.get("height", 0.75))
+	if width <= 0.0 or depth <= 0.0 or height <= 0.0:
+		return _cmd_result(false, "Furniture needs a positive width, depth and height.")
+	var item: Dictionary = {
+		"id": id,
+		"type": str(args.get("type", "side-table")),
+		"name": str(args.get("name", "Furniture")),
+		"position": pos,
+		"rotation": float(args.get("rotation", 0.0)),
+		"width": snappedf(width, 0.0001),
+		"depth": snappedf(depth, 0.0001),
+		"height": snappedf(height, 0.0001),
+		"material": str(args.get("material", "oak-furniture")),
+		"elevation": snappedf(float(args.get("elevation", 0.0)), 0.0001),
+		"levelId": str(lv["levelId"]),
+		"entityType": "Furniture",
+	}
+	for key in ["variant", "collision", "asset"]:
+		if args.has(key):
+			item[key] = args[key]
+	items.append(item)
+	next["furniture"] = items
+	var res: Dictionary = _do_commit(next, "Place furniture", {"furniture": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_move_furniture(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	if _index_of_id(next.get("furniture", []), id) < 0:
+		return _cmd_result(false, "Furniture “%s” was not found." % id)
+	var has_pos := args.has("position")
+	var has_rot := args.has("rotation")
+	if not has_pos and not has_rot:
+		return _cmd_result(false, "Give a new position [x, z] or rotation.")
+	var cur: Dictionary = Geometry.find_furniture(next, id)
+	var pos := Vector2(float(cur["position"][0]), float(cur["position"][1]))
+	if has_pos:
+		var p := _vec2_or_empty(args["position"])
+		if p.is_empty():
+			return _cmd_result(false, "Furniture position must be [x, z] in metres.")
+		pos = Vector2(float(p[0]), float(p[1]))
+	var rot = float(args["rotation"]) if has_rot else null
+	next = Geometry.apply_furniture_move(next, id, pos, rot)
+	var res: Dictionary = _do_commit(next, "Move furniture", {"furniture": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_remove_furniture(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	if _index_of_id(next.get("furniture", []), id) < 0:
+		return _cmd_result(false, "Furniture “%s” was not found." % id)
+	next = Geometry.remove_object(next, "furniture", id)
+	var res: Dictionary = _do_commit(next, "Remove furniture", {"furniture": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+# --- Stair commands ----------------------------------------------------------
+
+func _cmd_place_stair(args: Dictionary) -> Dictionary:
+	var pos := _vec2_or_empty(args.get("position", null))
+	if pos.is_empty():
+		return _cmd_result(false, "A stair needs a position [x, z] in metres.")
+	var next: Dictionary = project.duplicate(true)
+	var stairs: Array = next.get("stairs", [])
+	var id := str(args.get("id", "")).strip_edges()
+	if id == "":
+		id = _unique_id(next, "stairs", "stair")
+	elif _has_id(stairs, id):
+		return _cmd_result(false, "A stair with the ID “%s” already exists." % id)
+	var lv := _resolve_level_arg(next, args)
+	if not bool(lv["ok"]):
+		return _cmd_result(false, str(lv["error"]))
+	var stair: Dictionary = Schema.default_stair(id, str(lv["levelId"]))
+	stair["position"] = pos
+	if args.has("name"):
+		stair["name"] = str(args["name"])
+	if args.has("kind"):
+		if not Schema.STAIR_KINDS.has(str(args["kind"])):
+			return _cmd_result(false, "Stair kind must be straight, l-shaped, u-shaped or winder.")
+		stair["kind"] = str(args["kind"])
+	if args.has("direction"):
+		if not Schema.STAIR_DIRECTIONS.has(str(args["direction"])):
+			return _cmd_result(false, "Stair direction must be “up” or “down”.")
+		stair["direction"] = str(args["direction"])
+	for key in ["rotation", "width", "run", "rise", "tread_depth", "rise_height"]:
+		if args.has(key):
+			if not _is_number(args[key]):
+				return _cmd_result(false, "Stair %s must be a number." % key)
+			stair[key] = snappedf(float(args[key]), 0.0001)
+	for key in ["risers", "treads"]:
+		if args.has(key):
+			stair[key] = int(round(float(args[key])))
+	if args.has("handrails"):
+		stair["handrails"] = bool(args["handrails"])
+	for key in ["landing", "well"]:
+		if args.has(key) and args[key] is Dictionary:
+			var merged: Dictionary = (stair[key] as Dictionary).duplicate(true)
+			for sk in (args[key] as Dictionary):
+				merged[sk] = args[key][sk]
+			stair[key] = merged
+	if float(stair["width"]) < 0.6:
+		return _cmd_result(false, "A stair must be at least 0.6 m wide.")
+	if float(stair["run"]) <= 0.0 or float(stair["rise"]) <= 0.0:
+		return _cmd_result(false, "A stair needs a positive run and rise.")
+	if int(stair["risers"]) < 2 or int(stair["treads"]) < 1:
+		return _cmd_result(false, "A stair needs at least 2 risers and 1 tread.")
+	stair["entityType"] = "Stair"
+	stairs.append(stair)
+	next["stairs"] = stairs
+	var res: Dictionary = _do_commit(next, "Place stair", {"stair": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_remove_stair(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	var stairs: Array = next.get("stairs", [])
+	if _index_of_id(stairs, id) < 0:
+		return _cmd_result(false, "Stair “%s” was not found." % id)
+	next["stairs"] = stairs.filter(func(s): return str((s as Dictionary).get("id", "")) != id)
+	var res: Dictionary = _do_commit(next, "Remove stair", {"stair": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+# --- MEP commands ------------------------------------------------------------
+
+func _cmd_place_mep(args: Dictionary) -> Dictionary:
+	var node_or_run := str(args.get("type", "")).strip_edges()
+	if node_or_run == "":
+		node_or_run = "run" if args.has("points") else "node"
+	if not ["node", "run"].has(node_or_run):
+		return _cmd_result(false, "MEP type must be “node” or “run”.")
+	var system := str(args.get("system", ""))
+	if not Schema.MEP_SYSTEMS.has(system):
+		return _cmd_result(false, "MEP system must be electrical, plumbing or hvac.")
+	var next: Dictionary = project.duplicate(true)
+	var lv := _resolve_level_arg(next, args)
+	if not bool(lv["ok"]):
+		return _cmd_result(false, str(lv["error"]))
+	var level_id := str(lv["levelId"])
+	if node_or_run == "node":
+		var collection := "mepNodes"
+		var items: Array = next.get(collection, [])
+		var id := str(args.get("id", "")).strip_edges()
+		if id == "":
+			id = _unique_id(next, collection, "mep-node")
+		elif _has_id(items, id):
+			return _cmd_result(false, "MEP item “%s” already exists." % id)
+		var pos := _vec2_or_empty(args.get("position", null))
+		if pos.is_empty():
+			return _cmd_result(false, "An MEP node needs a position [x, z] in metres.")
+		var nkind := str(args.get("kind", ""))
+		var allowed_nodes: Array = Schema.MEP_NODE_KINDS.get(system, [])
+		if not allowed_nodes.has(nkind):
+			return _cmd_result(false, "Node kind for %s must be one of: %s." % [system, ", ".join(allowed_nodes)])
+		var node: Dictionary = Schema.default_mep_node(id, level_id, system)
+		node["position"] = pos
+		node["kind"] = nkind
+		node["name"] = str(args.get("name", "%s %s" % [nkind.capitalize(), id]))
+		for key in ["circuit", "notes"]:
+			if args.has(key):
+				node[key] = str(args[key])
+		for key in ["elevation", "rotation", "load_w"]:
+			if args.has(key):
+				if not _is_number(args[key]):
+					return _cmd_result(false, "MEP node %s must be a number." % key)
+				node[key] = snappedf(float(args[key]), 0.0001)
+		node["entityType"] = "MEPNode"
+		items.append(node)
+		next[collection] = items
+		var res: Dictionary = _do_commit(next, "Place MEP node", {"mep": id})
+		if bool(res["ok"]):
+			res["detail"]["id"] = id
+			res["detail"]["type"] = "node"
+		return res
+	var runs_collection := "mepRuns"
+	var runs: Array = next.get(runs_collection, [])
+	var run_id := str(args.get("id", "")).strip_edges()
+	if run_id == "":
+		run_id = _unique_id(next, runs_collection, "mep-run")
+	elif _has_id(runs, run_id):
+		return _cmd_result(false, "MEP item “%s” already exists." % run_id)
+	var pts := _vec2_list_or_empty(args.get("points", null))
+	if pts.size() < 2:
+		return _cmd_result(false, "An MEP run needs at least two plan points [[x, z], ...].")
+	var rkind := str(args.get("kind", ""))
+	var allowed_runs: Array = Schema.MEP_RUN_KINDS.get(system, [])
+	if not allowed_runs.has(rkind):
+		return _cmd_result(false, "Run kind for %s must be one of: %s." % [system, ", ".join(allowed_runs)])
+	var run: Dictionary = Schema.default_mep_run(run_id, level_id, system)
+	run["points"] = pts
+	run["kind"] = rkind
+	run["name"] = str(args.get("name", "%s %s" % [rkind.capitalize(), run_id]))
+	for key in ["circuit", "notes"]:
+		if args.has(key):
+			run[key] = str(args[key])
+	for key in ["elevation", "diameter_mm", "slope"]:
+		if args.has(key):
+			if not _is_number(args[key]):
+				return _cmd_result(false, "MEP run %s must be a number." % key)
+			run[key] = snappedf(float(args[key]), 0.0001)
+	run["entityType"] = "MEPRun"
+	runs.append(run)
+	next[runs_collection] = runs
+	var res2: Dictionary = _do_commit(next, "Place MEP run", {"mep": run_id})
+	if bool(res2["ok"]):
+		res2["detail"]["id"] = run_id
+		res2["detail"]["type"] = "run"
+	return res2
+
+func _cmd_remove_mep(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var want := str(args.get("type", "")).strip_edges()
+	var next: Dictionary = project.duplicate(true)
+	var found_node := _index_of_id(next.get("mepNodes", []), id) >= 0
+	var found_run := _index_of_id(next.get("mepRuns", []), id) >= 0
+	if want == "node":
+		found_run = false
+	elif want == "run":
+		found_node = false
+	if not found_node and not found_run:
+		return _cmd_result(false, "MEP item “%s” was not found." % id)
+	if found_node:
+		next["mepNodes"] = next["mepNodes"].filter(func(n): return str((n as Dictionary).get("id", "")) != id)
+	if found_run:
+		next["mepRuns"] = next["mepRuns"].filter(func(n): return str((n as Dictionary).get("id", "")) != id)
+	var res: Dictionary = _do_commit(next, "Remove MEP", {"mep": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+# --- Underlay commands -------------------------------------------------------
+
+func _apply_underlay_fields(u: Dictionary, args: Dictionary) -> void:
+	for key in ["position", "size", "origin"]:
+		if args.has(key):
+			var pt := _vec2_or_empty(args[key])
+			if not pt.is_empty():
+				u[key] = pt
+	if args.has("rotation"):
+		u["rotation"] = snappedf(float(args["rotation"]), 0.0001)
+	if args.has("opacity"):
+		u["opacity"] = clampf(float(args["opacity"]), 0.0, 1.0)
+	if args.has("locked"):
+		u["locked"] = bool(args["locked"])
+	if args.has("calibrated"):
+		u["calibrated"] = bool(args["calibrated"])
+	if args.has("scale"):
+		u["scale"] = maxf(float(args["scale"]), 0.0001)
+
+func _cmd_upsert_underlay(args: Dictionary) -> Dictionary:
+	var next: Dictionary = project.duplicate(true)
+	var items: Array = next.get("underlays", [])
+	var id := str(args.get("id", "")).strip_edges()
+	var idx := _index_of_id(items, id)
+	if idx < 0 and id == "":
+		id = _unique_id(next, "underlays", "underlay")
+	var is_new := idx < 0
+	if is_new:
+		var path := str(args.get("path", "")).strip_edges()
+		if path == "":
+			return _cmd_result(false, "An underlay needs an image path.")
+		var lv := _resolve_level_arg(next, args)
+		if not bool(lv["ok"]):
+			return _cmd_result(false, str(lv["error"]))
+		var u: Dictionary = Schema.default_underlay(id, str(lv["levelId"]), path)
+		if args.has("name"):
+			u["name"] = str(args["name"])
+		_apply_underlay_fields(u, args)
+		u["entityType"] = "Underlay"
+		items.append(u)
+	else:
+		var cur: Dictionary = (items[idx] as Dictionary).duplicate(true)
+		if args.has("path"):
+			var new_path := str(args["path"]).strip_edges()
+			if new_path == "":
+				return _cmd_result(false, "An underlay needs an image path.")
+			cur["path"] = new_path
+		if args.has("name"):
+			cur["name"] = str(args["name"])
+		if args.has("levelId") and str(args["levelId"]).strip_edges() != "":
+			var lid := str(args["levelId"]).strip_edges()
+			if Schema.level_by_id(next, lid).is_empty():
+				return _cmd_result(false, "Level “%s” was not found." % lid)
+			cur["levelId"] = lid
+		_apply_underlay_fields(cur, args)
+		cur["entityType"] = "Underlay"
+		items[idx] = cur
+	next["underlays"] = items
+	var res: Dictionary = _do_commit(next, "Add underlay" if is_new else "Edit underlay", {"underlay": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res
+
+func _cmd_remove_underlay(args: Dictionary) -> Dictionary:
+	var id := str(args.get("id", ""))
+	var next: Dictionary = project.duplicate(true)
+	var items: Array = next.get("underlays", [])
+	if _index_of_id(items, id) < 0:
+		return _cmd_result(false, "Underlay “%s” was not found." % id)
+	next["underlays"] = items.filter(func(u): return str((u as Dictionary).get("id", "")) != id)
+	var res: Dictionary = _do_commit(next, "Remove underlay", {"underlay": id})
+	if bool(res["ok"]):
+		res["detail"]["id"] = id
+	return res

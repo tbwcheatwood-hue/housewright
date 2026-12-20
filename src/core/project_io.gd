@@ -70,30 +70,57 @@ static func find_missing_assets(project: Dictionary) -> Array:
 		out.append({"kind": "file", "id": str(f), "label": "Asset file “%s”" % str(f).get_file()})
 	return out
 
+static func schema_version_of(project: Dictionary) -> int:
+	return int(project.get("schemaVersion", 0))
+
 static func migrate(data) -> Dictionary:
+	## Deterministic migration chain. Legacy files upgrade in memory one version at a time:
+	##   v0/v1 -> v1 (missing collections, site, displayUnits, name, id)
+	##   v1    -> v2 (levels[], levelId, entityType, stairs/mepNodes/mepRuns/underlays)
+	## migrate() never touches the file on disk; load_path() backs the file up when migrated.
 	if not (data is Dictionary):
 		return {"ok": false, "message": "That file is not a Housewright project."}
 	var p: Dictionary = data
 	var version := int(p.get("schemaVersion", 0))
 	if version > Schema.SCHEMA_VERSION:
 		return {"ok": false, "message": "This project was made with a newer version of Housewright (schema %d)." % version}
-	var migrated := false
+	if version < 0:
+		version = 0
 	var out: Dictionary = p.duplicate(true)
-	if version < Schema.SCHEMA_VERSION:
-		for key in ["walls", "openings", "rooms", "furniture", "decks", "roofs", "cameras"]:
-			if not out.has(key) or not (out[key] is Array):
-				out[key] = []
-		if not out.has("site") or not (out["site"] is Dictionary):
-			out["site"] = {"radius": 46.0, "treeCount": 120, "seed": 23, "clearingRadius": 11.6}
-		if not out.has("displayUnits"):
-			out["displayUnits"] = "imperial"
-		if not out.has("name"):
-			out["name"] = "Imported project"
-		if not out.has("id"):
-			out["id"] = "imported-project"
-		out["schemaVersion"] = Schema.SCHEMA_VERSION
+	var migrated := false
+	if version < 1:
+		out = _migrate_to_v1(out)
+		version = 1
 		migrated = true
-	return {"ok": true, "project": out, "migrated": migrated, "message": ""}
+	if version < 2:
+		out = _migrate_to_v2(out)
+		version = 2
+		migrated = true
+	if int(out.get("schemaVersion", 0)) != Schema.SCHEMA_VERSION:
+		out["schemaVersion"] = Schema.SCHEMA_VERSION
+	return {"ok": true, "project": out, "migrated": migrated, "message": "", "fromVersion": int(p.get("schemaVersion", 0)), "toVersion": Schema.SCHEMA_VERSION}
+
+static func _migrate_to_v1(p: Dictionary) -> Dictionary:
+	for key in ["walls", "openings", "rooms", "furniture", "decks", "roofs", "cameras"]:
+		if not p.has(key) or not (p[key] is Array):
+			p[key] = []
+	if not p.has("site") or not (p["site"] is Dictionary):
+		p["site"] = {"radius": 46.0, "treeCount": 120, "seed": 23, "clearingRadius": 11.6}
+	if not p.has("displayUnits"):
+		p["displayUnits"] = "imperial"
+	if not p.has("name"):
+		p["name"] = "Imported project"
+	if not p.has("id"):
+		p["id"] = "imported-project"
+	p["schemaVersion"] = 1
+	return p
+
+static func _migrate_to_v2(p: Dictionary) -> Dictionary:
+	## Adds levels[], levelId on every levelled entity, IFC entityType and the new
+	## stairs / mepNodes / mepRuns / underlays collections.
+	var out: Dictionary = Schema.normalise_v2(p)
+	out["schemaVersion"] = 2
+	return out
 
 static func load_path(path: String) -> Dictionary:
 	var full := resolve_path(path)
@@ -124,6 +151,14 @@ static func load_path(path: String) -> Dictionary:
 		"migrated": bool(mig.get("migrated", false)), "backup": backup, "missing": missing,
 	}
 
+static func versioned_document(project: Dictionary) -> Dictionary:
+	## Returns the project as it should be written to disk: always at the current schema version.
+	if int(project.get("schemaVersion", 0)) == Schema.SCHEMA_VERSION:
+		return project
+	var doc: Dictionary = Schema.normalise_v2(project.duplicate(true))
+	doc["schemaVersion"] = Schema.SCHEMA_VERSION
+	return doc
+
 static func save_project(project: Dictionary, path: String) -> Dictionary:
 	if path.strip_edges() == "":
 		return {"ok": false, "message": "No save path was given."}
@@ -133,7 +168,8 @@ static func save_project(project: Dictionary, path: String) -> Dictionary:
 	var errs: Array = Geometry.errors_only(Geometry.validate_project(project))
 	if not errs.is_empty():
 		return {"ok": false, "message": "The project has an invalid layout: %s" % Geometry.errors_text(errs, 1)}
-	var ok := atomic_write_json(path, project)
+	var doc: Dictionary = versioned_document(project)
+	var ok := atomic_write_json(path, doc)
 	if not ok:
 		return {"ok": false, "message": "Could not write %s. Check that the folder is writable." % path.get_file()}
-	return {"ok": true, "path": path, "message": "Saved %s" % path.get_file()}
+	return {"ok": true, "path": path, "message": "Saved %s" % path.get_file(), "schemaVersion": int(doc.get("schemaVersion", 0))}
