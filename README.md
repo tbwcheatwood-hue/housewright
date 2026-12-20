@@ -68,14 +68,36 @@ structural design, or a set of building instructions. See [Scope and limits](#sc
 - **Layer control and cutaway.** Seven layers (Site, Foundation, Framing, Services, Envelope,
   Finishes, Furnishings) can be shown, ghosted, hidden or isolated. Turn the roof off, or enable
   the section plane with a highlighted cut edge and a five-second "Watch the reveal" sweep.
+  Electrical, Plumbing and HVAC have their own sub-layer switches.
+- **Multi-storey and more.** Schema v2 adds levels with their own walls, rooms, openings, stairs and
+  roofs. Stairs are parametric (straight, L-shaped, U-shaped, winder) and cut an opening in the
+  floor framing. The roof solver handles gable, shed and hip roofs, valleys and dormers. Four
+  foundation types: slab-on-grade, pier-and-beam, full-basement and daylight-walkout. Opening a
+  schema v1 project migrates it and keeps a backup.
+- **MEP, checks and takeoff.** Place electrical, plumbing and HVAC nodes and runs. Clash detection
+  marks drain stacks through beams, recessed fixtures under joists, ducts through headers and
+  boxes in pocket doors. An advisory IRC validator lists code findings and marks them on the plan.
+  The live material takeoff shows quantities, editable unit prices and a cost delta, with CSV and
+  JSON export. An electrical summary shows circuits, load and wire length.
+- **Plan tools, underlays and export.** Plan tools for walls, openings, stairs, measuring and MEP;
+  image underlays with two-point calibration; DXF export, an A3 SVG/HTML permit-style sheet, glTF
+  export and glTF furniture import. An optional AI trace turns a floor-plan image into a wall and
+  opening preview through a local OpenAI-compatible vision endpoint; nothing is applied until you
+  accept the preview.
+- **Lighting study.** SDFGI and VoxelGI illumination modes, a solar study with latitude, longitude,
+  date, north angle and a time scrubber, a docked split 3D view in Plan, and 360° panorama PNG
+  export.
+- **Local automation.** An optional MCP server on `127.0.0.1` with 12 tools (project state, levels,
+  walls, openings, stairs, MEP, IRC, clashes, takeoff, view capture, undo, redo) that shares the
+  app's undo stack.
 - **Procedural PBR graphics.** Every material is generated in code (cedar, standing-seam metal,
   oak, plaster, concrete, glass, foliage and more). The sun, clouds in the forest, fog, light
   shafts and night fixtures create the mood. No external texture or model files are needed.
 - **Thread-safe, local, plain files.** No account, no cloud, no telemetry. Projects are plain
   `*.housewright.json` files and photos are PNG files on your disk.
-- **Tested and measured.** 258 headless checks, a real-app interaction check, 12 screenshots from
-  the running app and nine measured render benchmark runs. Numbers and limits are in
-  [Performance](#performance) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- **Tested and measured.** 506 headless checks in 11 test files, a real-app interaction check,
+  12 screenshots from the running app and nine measured render benchmark runs. Numbers and limits
+  are in [Performance](#performance) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ---
 
@@ -217,8 +239,20 @@ skips it for that session.
   truth.
 - **Furniture library** adds furniture, plants and light fittings. New items can be dragged,
   rotated with `R`, edited or removed.
+- **Tools:** Select, Measure, Wall, Opening (door, window, slider, plain opening), Stair (straight,
+  L-shaped, U-shaped, winder) and MEP (node or run). The MEP tool cycles node and run kinds with
+  `K`. New walls must join existing walls at both ends.
+- **Levels:** pick the active level. Walls, rooms and openings are edited on that level; other
+  levels show as a faint ghost.
+- **Underlays:** import a floor-plan image, move, scale, rotate, lock, calibrate two points to a
+  known distance, and trace over it. The optional AI trace asks a local vision endpoint for a wall
+  and opening preview; you review it before it is committed.
+- **Split 3D:** a docked 3D view beside the plan (switch it in the Plan toolbar).
+- **IRC Check:** runs the advisory validator and lists findings; clicking one focuses it on the
+  plan. Clashes can also be shown as markers on the plan.
 - Pan with the middle mouse button or Space-drag, zoom with the scroll wheel.
-- **Undo / Redo** in the top bar (or `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`) cover every edit.
+- **Undo / Redo** in the top bar (or `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`) cover every edit,
+  including MCP tool calls.
 
 ### Walkthrough
 
@@ -230,6 +264,12 @@ skips it for that session.
 - **Bookmarks:** Approach, Kitchen, Living Room and Deck.
 - **Lighting:** Daylight, Golden Hour or Night. Lighting never changes geometry or measurements.
 - **Walk speed** slider and the effects switches are on the right panel.
+- **Global illumination:** Ambient (the preset look), SDFGI or VoxelGI. VoxelGI bakes at runtime
+  and is skipped in the Plan workspace and the Edit preset.
+- **Solar study:** enable it and set latitude, longitude, date and north angle; drag the time
+  scrubber or press Play day. The sun altitude and azimuth are shown live. With solar off, the
+  lighting preset is untouched.
+- **360° panorama:** renders six cube faces into an equirectangular PNG (default 4096×2048).
 - **Photo Mode:** `H` or the button.
 
 ### Build View
@@ -241,6 +281,11 @@ skips it for that session.
 - **Layers:** Site, Foundation, Framing, Services, Envelope, Finishes, Furnishings. Each layer can
   be **Show**, **Ghost** (a cool dithered overlay that still reads against solid layers), **Hide**
   or **Iso** (isolate: every other layer is hidden). Click **Iso** again to leave isolation.
+  Services has sub-switches for Electrical, Plumbing and HVAC.
+- **MEP CHECK:** the left panel shows a clash list (with an overlay toggle), the electrical
+  summary (circuits, load, wire length, overload flag) and the IRC findings.
+- **BOM & Cost:** the Takeoff tab lists every material line item with quantities and unit prices,
+  editable prices, a live cost delta and CSV/JSON export.
 - **Roof off** hides the roof and ceilings in 3D only. The plan and the project do not change.
 - **Section plane:** enable it and drag its position, choose the X or Z axis, and pin it. Finished
   rooms and the illustrative frame stay readable on opposite sides of the cut, and the clipped
@@ -259,6 +304,7 @@ skips it for that session.
 | Switch workspace | Plan / Walkthrough / Build View tabs in the top bar |
 | Undo | `Ctrl+Z` or the Undo button |
 | Redo | `Ctrl+Shift+Z`, `Ctrl+Y` or the Redo button |
+| Plan: cycle MEP node/run kind (MEP tool) | `K` |
 | Save | `Ctrl+S` or **Menu → Save** |
 | Save As / Open | **Menu → Save As…**, **Menu → Open…** |
 | Open the demo cabin | **Menu → Open Demo Cabin** |
@@ -336,9 +382,15 @@ The two clean exports in [Screenshots](#screenshots) were produced by this captu
 - **Missing assets or materials** are reported with a message and drawn as a safe striped
   placeholder in 3D. The project is never silently changed.
 - **The demo project** is also stored in the repository as
-  `projects/woodland-cabin.housewright.json` (schema 1, 7 walls, 14 openings, 48 furniture items).
-  Regenerate it with `scripts/export_demo.gd`.
-- **Photo exports** go to `user://exports/`.
+  `projects/woodland-cabin.housewright.json` (kept as a schema 1 file so loading exercises the
+  migration to schema 2; 7 walls, 14 openings, 48 furniture items). Regenerate it with
+  `scripts/export_demo.gd`.
+- **Photo exports** go to `user://exports/`. Imported glTF furniture and underlay images are copied
+  to `user://assets/` and `user://underlays/`. Edited unit prices are saved to
+  `user://unit_prices.json`; the default price catalog is `assets/data/unit_prices.default.json`.
+- **Local MCP server:** off by default. Turn it on in the menu (**Menu → AI & MCP → MCP server**)
+  or set the port there. It listens on `127.0.0.1` only (default 8765), uses JSON-RPC 2.0 over HTTP
+  with `GET /health` and `POST` for requests, and has no authentication. Turn it off when not in use.
 
 Where is `user://` on this machine?
 
@@ -351,9 +403,11 @@ The folder holds `projects/`, `exports/`, `settings.cfg` (remembers that the tou
 Godot's own logs. The exact snap revision number (`54` here) can differ after a snap refresh.
 
 Project JSON stores vectors as plain arrays (`[x, z]` or `[x, y, z]`). Coordinates are metres:
-+X east, +Y up, +Z south (towards the deck). The main fields are `walls`, `openings`, `rooms`,
-`furniture`, `decks`, `roofs`, `cameras` and `displayUnits`. The full contract is in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
++X east, +Y up, +Z south (towards the deck). Level heights (`elevation_mm`, `ceiling_height_mm`,
+`floor_thickness_mm`) are stored in millimetres. Schema v2 fields: `levels`, `walls`, `openings`,
+`rooms`, `furniture`, `decks`, `roofs`, `stairs`, `mepNodes`, `mepRuns`, `underlays`, `cameras`,
+`site`, `displayUnits`, plus `levelId` and `entityType` (IFC-style names) on entities. The full
+contract, migration chain and command rules are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
@@ -366,15 +420,21 @@ size. 2560x1440 and 3840x2160 render offscreen into a larger viewport than the 1
 
 | Preset | Size | MSAA | Avg FPS | Frame avg | p50 | p95 | p99 | VRAM |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Edit | 1920x1080 | off | 335.95 | 2.98 ms | 2.92 ms | 4.40 ms | 4.59 ms | 694 MB |
-| Edit | 2560x1440 | off | 224.39 | 4.46 ms | 4.44 ms | 6.90 ms | 7.04 ms | 759 MB |
-| Edit | 3840x2160 | off | 125.32 | 7.98 ms | 8.62 ms | 13.77 ms | 15.30 ms | 942 MB |
-| Showcase | 1920x1080 | 2x | 274.68 | 3.64 ms | 3.72 ms | 4.84 ms | 5.01 ms | 830 MB |
-| Showcase | 2560x1440 | 2x | 183.49 | 5.45 ms | 5.66 ms | 7.59 ms | 7.72 ms | 985 MB |
-| Showcase | 3840x2160 | 2x | 50.34 | 19.87 ms | 10.96 ms | 34.22 ms | 43.57 ms | 1416 MB |
-| Capture | 1920x1080 | 4x | 260.17 | 3.84 ms | 3.94 ms | 5.09 ms | 5.27 ms | 894 MB |
-| Capture | 2560x1440 | 4x | 172.63 | 5.79 ms | 6.07 ms | 8.03 ms | 8.32 ms | 1102 MB |
-| Capture | 3840x2160 | 4x | 96.04 | 10.41 ms | 11.65 ms | 16.05 ms | 16.58 ms | 1687 MB |
+| Edit | 1920x1080 | off | 333.87 | 3.00 ms | 2.94 ms | 4.43 ms | 4.58 ms | 694 MB |
+| Edit | 2560x1440 | off | 224.39 | 4.46 ms | 4.44 ms | 6.88 ms | 7.00 ms | 759 MB |
+| Edit | 3840x2160 | off | 125.40 | 7.98 ms | 8.41 ms | 13.76 ms | 15.31 ms | 941 MB |
+| Showcase | 1920x1080 | 2x | 281.45 | 3.55 ms | 3.55 ms | 4.77 ms | 4.93 ms | 830 MB |
+| Showcase | 2560x1440 | 2x | 190.63 | 5.25 ms | 5.44 ms | 7.24 ms | 7.32 ms | 984 MB |
+| Showcase | 3840x2160 | 2x | 103.91 | 9.62 ms | 10.73 ms | 14.99 ms | 15.08 ms | 1415 MB |
+| Capture | 1920x1080 | 4x | 270.67 | 3.70 ms | 3.77 ms | 4.81 ms | 4.88 ms | 893 MB |
+| Capture | 2560x1440 | 4x | 180.77 | 5.53 ms | 5.76 ms | 7.57 ms | 7.63 ms | 1101 MB |
+| Capture | 3840x2160 | 4x | 99.21 | 10.08 ms | 11.18 ms | 15.71 ms | 15.81 ms | 1686 MB |
+
+These numbers were measured on 2026-12-20 16:20–16:22 local time, after the framing and trim
+members were batched into MultiMesh instances. The profiled scene has 982 mesh nodes (953 house
+meshes plus the rest) in place of 1209 before; 6 MultiMesh batches hold 318 instances. The
+isolated framing pose uses 12 draw calls at Edit and 16 at Showcase and Capture, against 305 and
+390 before, and per-pose draw calls at Showcase 1080p are about 20 % lower. VRAM is unchanged.
 
 Read these numbers with care:
 
@@ -383,9 +443,13 @@ Read these numbers with care:
 - The 1440p and 4K runs render **offscreen larger than the window** on a 1080p desktop. Native 4K
   output also pays for desktop compositing, so on-screen 4K FPS can be lower.
 - **One run per preset and size**, GPU clocks not locked, timings include the cuts between the six
-  poses. Runs vary. Showcase at 4K in that run had p50 = 10.96 ms but p95 = 34.22 ms.
+  poses. Runs vary. Showcase at 4K here has p50 = 10.73 ms and p95 = 14.99 ms; the earlier run
+  before batching had p50 = 10.96 ms but a heavy tail at p95 = 34.22 ms (50.34 FPS average). That
+  tail did not reproduce, so do not read the +106 % average as a general speed-up. The cause was
+  not identified.
 - VRAM is the figure Godot reports for its own resources, not total board memory.
-- Only this GPU, driver, desktop and demo project were measured.
+- Only this GPU, driver, desktop and demo project were measured. SDFGI/VoxelGI, solar study and
+  multi-storey or MEP-heavy projects are not profiled.
 
 Method, per-pose detail, raw JSON and the full list of limits:
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Raw results: `docs/perf/*.json` and run logs in
@@ -399,21 +463,28 @@ Method, per-pose detail, raw JSON and the full list of limits:
 scripts/smoke_test.sh
 ```
 
-This refreshes the Godot import cache and runs the headless suite. The suite uses only pure,
-synchronous checks:
+This refreshes the Godot import cache and runs the headless suite. The runner starts after the
+first frame so the `AppState` autoload exists, then runs each file's checks:
 
 | File | Covers |
 | --- | --- |
 | `tests/test_geometry.gd` | Demo cabin validity, wall/opening/furniture edits, room areas, unit formatting and parsing, invalid-move rules |
 | `tests/test_layers.gd` | Stage stops, layer visibility and isolation, stage-to-layer blending, section and reveal rules, notes and disclaimer |
-| `tests/test_walkthrough.gd` | Collision world, walking through doors, blocking glass and railings, deck steps, floor heights, bookmark and light data |
+| `tests/test_walkthrough.gd` | Collision world, walking through doors, blocking glass and railings, deck steps, floor heights, stair climb, bookmark and light data |
 | `tests/test_project_io.gd` | Save and load round trip, atomic write, schema migration and backup, rejecting saves into `res://`, missing-asset detection |
 | `tests/test_cabin_builder.gd` | Layer and roof tagging in the demo project, preview mode, missing-asset placeholders that do not change the project |
+| `tests/test_multistory.gd` | v1→v2 migration, IFC entity types, level geometry, stair solver, stairwell framing cut-outs, collision climb, foundation types, roof solver, incremental rebuilds |
+| `tests/test_mep_clash.gd` | MEP sub-layers, MEP builder tags, electrical summary, the four clash rules, MEP takeoff |
+| `tests/test_irc.gd` | IRC validator rules on the demo and crafted layouts, diagnostic shape, summary |
+| `tests/test_takeoff.gd` | Takeoff quantities, unit prices, price overrides, CSV/JSON export, cost diff |
+| `tests/test_interop.gd` | glTF export/import/furniture, DXF, SVG/HTML sheet, underlay import and calibration, vision parser |
+| `tests/test_mcp.gd` | JSON-RPC initialize, tools/list, tools/call, command dispatch and undo/redo, error responses |
 
-Expected summary line: `== 258 tests, 0 failed, 5 files ==`.
+Expected summary line: `== 506 tests, 0 failed, 11 files ==`.
 
-Rendering, interaction and Photo Mode are covered separately by the real-app capture and profile
-scripts (below), not by the headless suite.
+Rendering, interaction, Photo Mode, the MCP server over real HTTP and vision-trace output from a
+real model are covered separately or not at all: the real-app capture and profile scripts are
+below, and the AI trace is tested with a parser suite and a mock endpoint only.
 
 ---
 
@@ -438,22 +509,26 @@ scripts (below), not by the headless suite.
 housewright/
 ├── project.godot              Godot 4.8 project: Forward+, main scene, AppState autoload, shader globals
 ├── src/
-│   ├── core/                  schema, assets, demo cabin, geometry, layers, project IO, store (AppState)
-│   ├── plan/                  plan drawing board
-│   ├── scene/                 scene view, cabin builder, environment, materials, mesh kit
+│   ├── core/                  schema, assets, demo cabin, geometry, layers, project IO, store (AppState),
+│   │                          stair solver, roof solver, takeoff, IRC validator, clash detector,
+│   │                          DXF/sheet export, glTF interop, MCP server, vision trace
+│   ├── plan/                  plan view coordinator, renderer, snap, underlay, plan_tools/
+│   ├── scene/                 scene view, structure builder, builders/, camera rig, section cut,
+│   │                          capture pipeline, environment, materials, mesh kit
 │   ├── art/                   furniture models
-│   ├── walkthrough/           first-person collision
+│   ├── walkthrough/           first-person collision (levels and stairs)
 │   └── ui/                    main, top bar, plan workspace, walkthrough panel, build panel, UI kit
 ├── assets/
+│   ├── data/                  default unit-price catalog for the takeoff
 │   ├── fonts/                 DM Serif Display and Lato with their licence files
 │   └── icons/                 app icon (SVG source + PNG set in png/)
-├── projects/                  exported demo project (woodland-cabin.housewright.json)
-├── tests/                     headless test runner and five test files
+├── projects/                  exported demo project (woodland-cabin.housewright.json, schema 1)
+├── tests/                     headless test runner and eleven test files
 ├── scripts/                   launcher, tests, demo export, screenshots, benchmark
 ├── packaging/linux/           install script and desktop-entry template
 └── docs/
-    ├── ARCHITECTURE.md        module contracts, state shape, API, visual language
-    ├── PERFORMANCE.md         benchmark method, results, limits
+    ├── ARCHITECTURE.md        module contracts, schema v2, command dispatch, MCP contract, visual language
+    ├── PERFORMANCE.md         benchmark method, results, comparison, limits
     ├── perf/                  nine benchmark JSON reports + run logs
     └── screenshots/           12 screenshots from the running app
 ```
@@ -467,9 +542,23 @@ housewright/
 - **Illustrative construction.** Framing, foundation and service routes are simplified teaching
   geometry, not engineered sizes or layouts, and not a construction schedule. The app says so in
   the layer notes, the legend and the Help dialog.
-- **One cabin, one storey, one gable roof.** The demo project is an original two-bedroom,
-  one-bathroom single-storey cedar cabin with an open kitchen and living room and a broad deck.
-  Room areas and floor cells are derived from the walls and room seeds.
+- **One cabin, one storey, one gable roof in the demo.** The demo project is an original
+  two-bedroom, one-bathroom single-storey cedar cabin with an open kitchen and living room and a
+  broad deck. Room areas and floor cells are derived from the walls and room seeds. Multi-storey,
+  stairs, other roof types, foundations and MEP exist in the schema and UI, but no multi-storey
+  sample project is shipped and those layouts were not profiled.
+- **Checks and costs are advisory.** The IRC validator, clash detector and takeoff are planning
+  aids: the IRC rules are an advisory subset, the MEP routes in the demo are illustrative, and
+  default unit prices are placeholder values, not quotes. The SVG/DXF sheet says "NOT FOR
+  CONSTRUCTION".
+- **Approximations.** Clash checks use simple rule geometry (no stairwell cut-outs in the clash
+  joist grid, pocket doors recognised by text fields). The DXF framing/foundation lines mirror the
+  builder layout rules. The SVG/DXF elevations and section use the first gable roof and the
+  lowest level. The AI trace parser forces orthogonal walls, and its accuracy with a real vision
+  model is untested; it needs a local OpenAI-compatible endpoint and never applies without your
+  approval. No cloud service is used.
+- **Local MCP server has no authentication or TLS.** It listens on loopback only; keep it off when
+  not in use. It is not reachable from other machines unless you change the code.
 - **Roof, section and layers are view state.** Roof-off, ghosting, hiding, isolating and the
   section plane change what is drawn. They do not edit the project.
 - **Missing assets** are never invented: an asset that cannot be built is reported and drawn as a
@@ -488,7 +577,8 @@ housewright/
 On the build machine (Linux, Godot 4.8.stable.mono, Vulkan on RTX 5060 Ti, 1920x1080 display), in
 the running app and with the scripts in this repository:
 
-- **Tests:** the headless suite passes with `258 tests, 0 failed, 5 files`.
+- **Tests:** the headless suite passes with `506 tests, 0 failed, 11 files`, run twice in a row
+  after the Phase 5 fixes with no `FAIL`, `SCRIPT ERROR` or `ERROR` lines in the log.
 - **Real-app interaction** (driven in-process against the running app, no mocks):
   - Dragging the bedroom partition 0.35 m south committed the move and marked the project dirty;
     dragging it north was rejected with an explanation toast and the wall did not move.
@@ -505,13 +595,21 @@ the running app and with the scripts in this repository:
 - **Photo Mode:** the 1920x1080 exports in `docs/screenshots/` (10 and 11) were verified by the
   capture path as clean 1920x1080 PNGs and were reviewed by eye.
 - **Screenshots:** all 12 files in `docs/screenshots/` are 1920x1080 captures from the running app
-  and were reviewed by eye.
+  and were reviewed by eye. They were taken before the Phase 2–5 additions, so the new panels,
+  MCP server, 360° panorama and AI trace have no screenshots yet.
 - **Demo project:** `projects/woodland-cabin.housewright.json` was exported, validated and parsed
-  back (schema 1, 7 walls, 14 openings, 48 furniture items).
-- **Benchmark:** nine real renderer runs (three presets × three sizes); results in
-  [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-- **Local install:** `packaging/linux/install.sh` was run on this machine and the installed copy
-  was started from the installed command.
+  back (schema 1, 7 walls, 14 openings, 48 furniture items); loading it migrates to schema 2.
+- **New modules (Phase 3–5):** stair and roof solvers, stairwell framing, four foundation types,
+  collision stair climb, MEP sub-layers and builder, electrical summary, four clash rules, IRC
+  rules, takeoff and price override, DXF/SVG/HTML/glTF export, glTF furniture import, underlay
+  calibration, incremental builder rebuilds, JSON-RPC tool calls with shared undo, and the vision
+  parser were checked by the headless suite. Command dispatch, IRC, clash, takeoff, vision and MCP
+  UI wiring exist in the running app; those new panels and overlays were not reviewed by eye.
+- **Benchmark:** nine real renderer runs (three presets × three sizes) refreshed on 2026-12-20
+  after batching; results and baseline comparison in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- **Local install:** `packaging/linux/install.sh` was run on this machine to rebuild
+  `~/Applications/Housewright` from `main`, and the installed `housewright` command started the
+  app (Vulkan Forward+ on the RTX 5060 Ti) and exited cleanly with `--quit-after`.
 
 Not verified:
 
@@ -523,7 +621,11 @@ Not verified:
 - Windows, macOS and an exported standalone binary.
 - Full keyboard-only or screen-reader accessibility. F1, Tab focus and Esc behave normally, but no
   formal accessibility audit was done.
-- Large user projects beyond the built-in cabin.
+- Large user projects beyond the built-in cabin, multi-storey projects with MEP or glTF imports,
+  SDFGI/VoxelGI or solar study performance, or the 360° panorama and sheet exports on other
+  machines.
+- The MCP server over real HTTP from an external MCP client, and the AI underlay trace with a real
+  vision model (parser and mock endpoint only).
 
 ---
 
