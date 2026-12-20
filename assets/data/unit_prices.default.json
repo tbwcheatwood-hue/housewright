@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "currency": "USD",
+  "note": "Editable placeholder unit prices for early estimating only. They are not quotes, bids or regional averages. Override any price from the BOM & Cost panel; overrides are saved to user://unit_prices.json and never edit this file.",
+  "units": {
+    "bf": "board foot (nominal 1 in x 1 ft x 1 ft)",
+    "sheet": "4 x 8 ft sheet (32 sq ft)",
+    "sqft": "square foot",
+    "square": "roofing square (100 sq ft)",
+    "yd3": "cubic yard",
+    "pcs": "piece",
+    "each": "each",
+    "m": "metre"
+  },
+  "items": {
+    "lumber.2x4": {"label": "2x4 framing lumber (studs, plates, sills)", "unit": "bf", "price": 0.72},
+    "lumber.2x6": {"label": "2x6 lumber (headers, deck joists)", "unit": "bf", "price": 0.88},
+    "lumber.2x8": {"label": "2x8 lumber (floor joists, rafters, rims)", "unit": "bf", "price": 1.05},
+    "lumber.2x10": {"label": "2x10 lumber (ridge board)", "unit": "bf", "price": 1.35},
+    "lumber.2x12": {"label": "2x12 lumber", "unit": "bf", "price": 1.65},
+    "lumber.1x6": {"label": "1x6 board", "unit": "bf", "price": 1.25},
+    "lumber.4x4": {"label": "4x4 post", "unit": "bf", "price": 0.95},
+    "lumber.6x6": {"label": "6x6 deck post", "unit": "bf", "price": 1.15},
+
+    "sheet.sheathing_wall": {"label": "7/16 in OSB wall sheathing, 4x8 sheet", "unit": "sheet", "price": 24.50},
+    "sheet.sheathing_roof": {"label": "5/8 in OSB roof sheathing, 4x8 sheet", "unit": "sheet", "price": 34.00},
+    "sheet.subfloor": {"label": "3/4 in T&G subfloor, 4x8 sheet", "unit": "sheet", "price": 48.00},
+    "sheet.roofing": {"label": "Standing-seam metal roofing (per square)", "unit": "square", "price": 525.00},
+
+    "finish.drywall": {"label": "1/2 in gypsum board, walls and ceilings", "unit": "sqft", "price": 1.10},
+    "finish.flooring": {"label": "Flooring, default (per sq ft)", "unit": "sqft", "price": 7.25},
+    "finish.flooring.oak-floor": {"label": "Oak plank flooring", "unit": "sqft", "price": 7.25},
+    "finish.flooring.bath-tile": {"label": "Bath tile flooring", "unit": "sqft", "price": 11.50},
+
+    "site.concrete": {"label": "Ready-mix concrete", "unit": "yd3", "price": 185.00},
+    "site.rebar": {"label": "#4 rebar, 10 ft stick", "unit": "pcs", "price": 9.50},
+    "site.pier": {"label": "Deck pier count (concrete is priced under site.concrete)", "unit": "each", "price": 0.00},
+
+    "mep.wire": {"label": "Branch-circuit wire per metre of run (3 conductors)", "unit": "m", "price": 2.10},
+    "mep.pipe": {"label": "Plumbing pipe per metre of run", "unit": "m", "price": 8.50},
+    "mep.duct": {"label": "HVAC duct per metre of run", "unit": "m", "price": 24.00}
+  }
+}

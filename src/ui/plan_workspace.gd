@@ -7,6 +7,7 @@ const Geometry = preload("res://src/core/geometry.gd")
 const Schema = preload("res://src/core/schema.gd")
 const UIKit = preload("res://src/ui/uikit.gd")
 const PlanViewScript = preload("res://src/plan/plan_view.gd")
+const IRCValidator = preload("res://src/core/irc_validator.gd")
 
 const FLOOR_CYCLE := ["oak-floor", "bath-tile", "plaster"]
 const FLOOR_LABELS := {"oak-floor": "Oak floor", "bath-tile": "Glazed tile", "plaster": "Stone / plaster"}
@@ -67,6 +68,17 @@ var _field_busy := false
 var _palette_open := false
 var _placement_type := ""
 var _new_item_counter := 0
+# --- IRC code-check overlay state (advisory; see src/core/irc_validator.gd).
+var _irc_btn: Button
+var _irc_panel: PanelContainer
+var _irc_summary_label: Label
+var _irc_detail_label: Label
+var _irc_list: VBoxContainer
+var _irc_scroll: ScrollContainer
+var _irc_enabled := false
+var _irc_diags: Array = []
+var _irc_summary: Dictionary = {}
+var _irc_selected_id := ""
 
 
 func _ready() -> void:
@@ -83,6 +95,7 @@ func _ready() -> void:
 	call_deferred("_refresh_header")
 	call_deferred("_refresh_toolbar")
 	call_deferred("_refresh_inspector")
+	call_deferred("_refresh_irc")
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +183,10 @@ func _build_ui() -> void:
 	_fit_btn.tooltip_text = "Fit the whole plan and deck into the board (F)."
 	_fit_btn.pressed.connect(_on_fit_pressed)
 	bar.add_child(_fit_btn)
+	_irc_btn = UIKit.button("IRC Check", "light", "sm", 11)
+	_irc_btn.tooltip_text = "Toggle the IRC residential code overlay on the plan and the findings list."
+	_irc_btn.pressed.connect(_on_irc_pressed)
+	bar.add_child(_irc_btn)
 	bar.add_child(UIKit.spacer())
 	_undo_btn = UIKit.button("Undo", "light", "sm", 11)
 	_undo_btn.pressed.connect(_on_undo_pressed)
@@ -208,8 +225,41 @@ func _build_ui() -> void:
 	_plan_view.place_requested.connect(_on_place_requested)
 	_plan_view.placement_cancelled.connect(_on_placement_cancelled)
 	_plan_view.hint_changed.connect(_on_hint_changed)
+	_plan_view.irc_diagnostic_clicked.connect(_on_irc_plan_clicked)
 	_plan_host.add_child(_plan_view)
 	_content.add_child(_plan_host)
+
+	# --- IRC findings panel (hidden until the toggle is on, so the default plan stays clean).
+	_irc_panel = UIKit.panel(Schema.C_CARD, 12, Schema.C_LINE, 1, 12, 8)
+	_irc_panel.visible = false
+	_irc_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var irc_box := UIKit.vbox(4)
+	_irc_panel.add_child(irc_box)
+	var irc_head := UIKit.hbox(8)
+	irc_head.add_child(_tracked("IRC CODE CHECK", 9, Schema.C_MUTED, 1.3))
+	_irc_summary_label = UIKit.label("", 11, Schema.C_INK_SOFT, "bold")
+	_irc_summary_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_irc_summary_label.clip_text = true
+	irc_head.add_child(_irc_summary_label)
+	var irc_hide := UIKit.button("Hide", "ghost", "xs", 11)
+	irc_hide.tooltip_text = "Turn the IRC overlay and this list off."
+	irc_hide.pressed.connect(_on_irc_pressed)
+	irc_head.add_child(irc_hide)
+	irc_box.add_child(irc_head)
+	_irc_detail_label = UIKit.wrapped_label("", 11, Schema.C_INK_SOFT, "regular")
+	_irc_detail_label.max_lines_visible = 3
+	_irc_detail_label.custom_minimum_size.x = 200.0
+	irc_box.add_child(_irc_detail_label)
+	_irc_scroll = ScrollContainer.new()
+	_irc_scroll.custom_minimum_size = Vector2(0, 76)
+	_irc_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_irc_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_irc_scroll.focus_mode = Control.FOCUS_NONE
+	_irc_list = UIKit.vbox(1)
+	_irc_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_irc_scroll.add_child(_irc_list)
+	irc_box.add_child(_irc_scroll)
+	_content.add_child(_irc_panel)
 
 	# --- Selection inspector strip.
 	_inspector_panel = UIKit.panel(Schema.C_CARD, 12, Schema.C_LINE, 1, 12, 8)
@@ -279,7 +329,7 @@ func _on_project_changed(reason: String) -> void:
 		_message = ""
 		_status_override = ""
 		_refresh_inspector()
-		_refresh_toolbar()
+		_refresh_irc()
 
 
 func _on_selection_changed() -> void:
@@ -405,6 +455,212 @@ func _refresh_toolbar() -> void:
 	for t in _palette_btns:
 		UIKit.style_button(_palette_btns[t], "accent" if t == _placement_type else "ghost")
 	_refresh_header()
+	_refresh_irc_button()
+
+
+# ---------------------------------------------------------------------------
+# IRC code check (advisory findings from src/core/irc_validator.gd)
+# ---------------------------------------------------------------------------
+
+func _irc_severity_color(sev: String) -> Color:
+	match sev:
+		"error": return Schema.C_ERROR
+		"warning": return Schema.C_WARN
+	return Schema.C_MOSS
+
+
+func _irc_diag_by_id(id: String) -> Dictionary:
+	for d in _irc_diags:
+		if d is Dictionary and str(d.get("id", "")) == id:
+			return d
+	return {}
+
+
+func _refresh_irc() -> void:
+	## Runs the validator on the committed project and hands the findings to the plan overlay.
+	var project: Dictionary = AppState.effective_project()
+	_irc_diags = IRCValidator.validate(project)
+	_irc_summary = IRCValidator.summary(_irc_diags)
+	if _irc_selected_id != "" and _irc_diag_by_id(_irc_selected_id).is_empty():
+		_irc_selected_id = ""
+	if _plan_view != null:
+		_plan_view.set_irc_diagnostics(_irc_diags)
+		_plan_view.set_irc_enabled(_irc_enabled)
+	# Keep the toolbar (undo/redo, compare, IRC badge) in step with a project change.
+	_refresh_toolbar()
+	_refresh_irc_ui()
+
+
+func _refresh_irc_button() -> void:
+	if _irc_btn == null:
+		return
+	var errors := int(_irc_summary.get("errors", 0))
+	var warnings := int(_irc_summary.get("warnings", 0))
+	var infos := int(_irc_summary.get("infos", 0))
+	var actionable := errors + warnings
+	if _irc_enabled:
+		_irc_btn.text = "IRC On · %d" % actionable
+	elif actionable > 0:
+		_irc_btn.text = "IRC · %d" % actionable
+	else:
+		_irc_btn.text = "IRC Check"
+	var kind := "light"
+	if _irc_enabled:
+		kind = "accent"
+	if errors > 0:
+		kind = "danger"
+	UIKit.style_button(_irc_btn, kind)
+	if actionable + infos == 0:
+		_irc_btn.tooltip_text = "IRC code check: no findings on this plan. Click to show the checked rules."
+	else:
+		var parts: Array = []
+		if errors > 0:
+			parts.append("%d error%s" % [errors, "" if errors == 1 else "s"])
+		if warnings > 0:
+			parts.append("%d warning%s" % [warnings, "" if warnings == 1 else "s"])
+		if infos > 0:
+			parts.append("%d note%s" % [infos, "" if infos == 1 else "s"])
+		_irc_btn.tooltip_text = "IRC code check: %s. Click to %s the plan overlay and the findings list." % [", ".join(parts), "hide" if _irc_enabled else "show"]
+
+
+func _refresh_irc_ui() -> void:
+	if _irc_panel == null:
+		return
+	_irc_panel.visible = _irc_enabled
+	var errors := int(_irc_summary.get("errors", 0))
+	var warnings := int(_irc_summary.get("warnings", 0))
+	var infos := int(_irc_summary.get("infos", 0))
+	var total := int(_irc_summary.get("total", 0))
+	if total == 0:
+		_irc_summary_label.text = "No findings · every checked rule passes"
+	else:
+		var parts: Array = []
+		if errors > 0:
+			parts.append("%d error%s" % [errors, "" if errors == 1 else "s"])
+		if warnings > 0:
+			parts.append("%d warning%s" % [warnings, "" if warnings == 1 else "s"])
+		if infos > 0:
+			parts.append("%d note%s" % [infos, "" if infos == 1 else "s"])
+		_irc_summary_label.text = "%d finding%s · %s" % [total, "" if total == 1 else "s", " · ".join(parts)]
+	var sel: Dictionary = _irc_diag_by_id(_irc_selected_id) if _irc_selected_id != "" else {}
+	if sel.is_empty():
+		_irc_detail_label.add_theme_color_override("font_color", Schema.C_INK_SOFT)
+		if total > 0:
+			_irc_detail_label.text = "Advisory only: findings never block an edit. Click a finding below or a marker on the plan to see what was found and how to fix it."
+		else:
+			_irc_detail_label.text = "Checked: bedroom egress, hallway and door widths, door swings, stairs, kitchen work triangle and aisles, bathroom clearances. Advisory only."
+	else:
+		var col := _irc_severity_color(str(sel.get("severity", "info")))
+		_irc_detail_label.add_theme_color_override("font_color", col)
+		_irc_detail_label.text = "%s · %s — %s  Suggested fix: %s" % [str(sel.get("code_ref", "")), str(sel.get("title", "")), str(sel.get("message", "")), str(sel.get("suggested_fix", ""))]
+	_irc_list_refresh()
+	_render_status()
+
+
+func _irc_list_refresh() -> void:
+	if _irc_list == null:
+		return
+	for c in _irc_list.get_children():
+		_irc_list.remove_child(c)
+		c.queue_free()
+	if not _irc_enabled:
+		return
+	var multi_level: bool = AppState.project.get("levels", []).size() > 1
+	for d_any in _irc_diags:
+		var d: Dictionary = d_any
+		var did := str(d.get("id", ""))
+		var sev := str(d.get("severity", "info"))
+		var col := _irc_severity_color(sev)
+		var line := UIKit.hbox(4)
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(6, 6)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.add_theme_stylebox_override("panel", UIKit.stylebox(col, 3, Color.TRANSPARENT, 0, 0, 0))
+		line.add_child(dot)
+		var lvl_txt := ""
+		if multi_level:
+			var lvl: Dictionary = Schema.level_by_id(AppState.project, str(d.get("level_id", "")))
+			lvl_txt = " · %s" % str(lvl.get("name", str(d.get("level_id", ""))))
+		var b := UIKit.button("%s · %s%s" % [str(d.get("code_ref", "")), str(d.get("title", "")), lvl_txt], "ghost", "xs", 11)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 24)
+		b.clip_text = true
+		b.focus_mode = Control.FOCUS_NONE
+		if did == _irc_selected_id:
+			UIKit.style_button(b, "light")
+		b.add_theme_color_override("font_color", col)
+		b.add_theme_color_override("font_hover_color", Schema.C_INK)
+		b.add_theme_color_override("font_pressed_color", Schema.C_INK)
+		b.add_theme_color_override("font_hover_pressed_color", Schema.C_INK)
+		b.add_theme_color_override("font_focus_color", col)
+		b.tooltip_text = "%s\nSuggested fix: %s" % [str(d.get("message", "")), str(d.get("suggested_fix", ""))]
+		b.pressed.connect(_on_irc_row_pressed.bind(did))
+		line.add_child(b)
+		_irc_list.add_child(line)
+
+
+func _on_irc_pressed() -> void:
+	_irc_enabled = not _irc_enabled
+	if not _irc_enabled:
+		_irc_selected_id = ""
+		if _plan_view != null:
+			_plan_view.clear_irc_focus()
+	if _plan_view != null:
+		_plan_view.set_irc_diagnostics(_irc_diags)
+		_plan_view.set_irc_enabled(_irc_enabled)
+	_refresh_irc_button()
+	_refresh_irc_ui()
+
+
+func _on_irc_row_pressed(diag_id: String) -> void:
+	var d: Dictionary = _irc_diag_by_id(diag_id)
+	if d.is_empty():
+		return
+	_apply_irc_focus(d)
+
+
+func _on_irc_plan_clicked(diag_id: String) -> void:
+	## A marker badge on the plan was clicked (HWPlanView already highlighted it).
+	var d: Dictionary = _irc_diag_by_id(diag_id)
+	if d.is_empty():
+		return
+	_apply_irc_focus(d)
+
+
+func _apply_irc_focus(d: Dictionary) -> void:
+	var did := str(d.get("id", ""))
+	_irc_selected_id = did
+	_select_irc_entity(d)
+	if _plan_view != null:
+		_plan_view.focus_irc(did)
+	var sev := str(d.get("severity", "info"))
+	_status_override = "IRC %s · %s — %s" % [str(d.get("code_ref", "")), str(d.get("title", "")), str(d.get("message", ""))]
+	_status_override_error = sev == "error"
+	_message = ""
+	_refresh_irc_ui()
+
+
+func _select_irc_entity(d: Dictionary) -> void:
+	## Selects the entity a finding is about when the plan can select it.
+	var id := str(d.get("entity_id", ""))
+	if id == "":
+		return
+	match str(d.get("entity_kind", "")):
+		"wall":
+			if not Geometry.find_wall(AppState.project, id).is_empty():
+				AppState.set_selection("wall", id)
+		"opening":
+			if not Geometry.find_opening(AppState.project, id).is_empty():
+				AppState.set_selection("opening", id)
+		"furniture":
+			if not Geometry.find_furniture(AppState.project, id).is_empty():
+				AppState.set_selection("furniture", id)
+		"room":
+			if not Geometry.find_room(AppState.project, id).is_empty():
+				AppState.set_selection("room", id)
 
 
 # ---------------------------------------------------------------------------

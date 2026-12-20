@@ -8,6 +8,7 @@ signal reveal_requested
 const Schema = preload("res://src/core/schema.gd")
 const UIKit = preload("res://src/ui/uikit.gd")
 const Layers = preload("res://src/core/layers.gd")
+const Takeoff = preload("res://src/core/takeoff.gd")
 
 const STAGE_LAYER := {
 	"site": "site", "foundation": "foundation", "framing": "framing",
@@ -17,6 +18,8 @@ const MUTED := Color(0.86, 0.84, 0.78, 0.7)
 const TEXT := Color(0.94, 0.93, 0.88, 0.95)
 const LEFT_W := 352.0
 const RIGHT_W := 316.0
+const BOM_SCROLL_H := 318.0
+const BOM_NOTE := "Prices are editable placeholder estimates, not quotes. Lumber pieces are rounded up to even-foot stock; quantities come from the generated framing members and the project geometry."
 
 var _syncing := false
 var _left_panel: PanelContainer
@@ -56,6 +59,36 @@ var _scrub: HSlider
 var _chip_btns: Array = []
 var _timeline_note: Label
 
+# --- BOM & Cost tab (Phase 2A).
+var _bom_open: bool = false
+var _bom_mode: String = "items"
+var _tab_seq_btn: Button
+var _tab_bom_btn: Button
+var _seq_box: VBoxContainer
+var _bom_box: VBoxContainer
+var _bom_total_label: Label
+var _bom_delta_label: Label
+var _bom_meta_label: Label
+var _bom_warning_label: Label
+var _bom_note_label: Label
+var _waste_edit: LineEdit
+var _sheet_waste_edit: LineEdit
+var _bom_scroll: ScrollContainer
+var _bom_list: VBoxContainer
+var _bom_btn_row: HBoxContainer
+var _bom_price_row: HBoxContainer
+var _prices_btn: Button
+var _waste_pct: float = 7.0
+var _sheet_waste_pct: float = 10.0
+var _takeoff_override_path: String = ""
+var _takeoff_cache: Dictionary = {}
+var _takeoff_prev: Dictionary = {}
+var _takeoff_delta: Dictionary = {}
+var _takeoff_dirty: bool = true
+var _takeoff_scheduled: bool = false
+var _bom_prices: Dictionary = {}
+var _price_edits: Dictionary = {}
+
 func _ready() -> void:
 	UIKit.full_rect(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,6 +98,7 @@ func _ready() -> void:
 	AppState.state_changed.connect(_refresh)
 	AppState.build_changed.connect(_refresh)
 	AppState.workspace_changed.connect(_on_workspace)
+	AppState.project_changed.connect(_on_project_changed)
 	resized.connect(_layout)
 	_refresh()
 	call_deferred("_refresh_deferred")
@@ -75,6 +109,8 @@ func _refresh_deferred() -> void:
 
 func _on_workspace(_ws: String) -> void:
 	_refresh()
+	if _ws == "build" and _bom_open and _bom_mode == "items" and _takeoff_dirty:
+		_schedule_takeoff()
 
 # ---------------------------------------------------------------------------
 # Build UI
@@ -94,13 +130,25 @@ func _dot(color: Color, sz: float = 9.0) -> Panel:
 func _build_left() -> void:
 	_left_panel = UIKit.glass_panel(18, 15, 18)
 	add_child(_left_panel)
-	var v := UIKit.vbox(7)
-	_left_panel.add_child(v)
-	var top := UIKit.hbox(8)
-	top.add_child(_caption("BUILD VIEW  ·  CONSTRUCTION SEQUENCE"))
-	top.add_child(UIKit.spacer())
-	top.add_child(UIKit.tag("EDUCATION ONLY", Color(Schema.C_SAGE, 0.9), Schema.C_INK_SOFT, 9))
-	v.add_child(top)
+	var outer := UIKit.vbox(7)
+	_left_panel.add_child(outer)
+	var tab_row := UIKit.hbox(5)
+	_tab_seq_btn = UIKit.compact_button("Sequence", true, true, 92, 11)
+	_tab_seq_btn.custom_minimum_size = Vector2(92, 28)
+	_tab_seq_btn.tooltip_text = "Construction sequence: stages, layers, section plane and timeline."
+	_tab_seq_btn.pressed.connect(_on_tab_pressed.bind("sequence"))
+	tab_row.add_child(_tab_seq_btn)
+	_tab_bom_btn = UIKit.compact_button("BOM & Cost", false, true, 98, 11)
+	_tab_bom_btn.custom_minimum_size = Vector2(98, 28)
+	_tab_bom_btn.tooltip_text = "Live quantity takeoff and estimate from the generated framing members and the project geometry."
+	_tab_bom_btn.pressed.connect(_on_tab_pressed.bind("bom"))
+	tab_row.add_child(_tab_bom_btn)
+	tab_row.add_child(UIKit.spacer())
+	tab_row.add_child(UIKit.tag("EDUCATION ONLY", Color(Schema.C_SAGE, 0.9), Schema.C_INK_SOFT, 9))
+	outer.add_child(tab_row)
+	_seq_box = UIKit.vbox(7)
+	outer.add_child(_seq_box)
+	var v: VBoxContainer = _seq_box
 	var title_row := UIKit.hbox(10)
 	_stage_num = UIKit.label("06 / 06", 13, Schema.C_AMBER, "bold")
 	_stage_num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -211,6 +259,7 @@ func _build_left() -> void:
 	_legend_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_legend_btn.pressed.connect(_on_legend_toggle)
 	v.add_child(_legend_btn)
+	_build_bom(outer)
 
 func _layer_tip(label: String, key: String) -> String:
 	match key:
@@ -218,6 +267,445 @@ func _layer_tip(label: String, key: String) -> String:
 		"hide": return "Hide %s in this view." % label
 		"iso": return "Isolate %s: hide every other layer. Click again to leave isolation." % label
 		_: return "Show %s normally." % label
+
+# ---------------------------------------------------------------------------
+# BOM & Cost tab (Phase 2A)
+# ---------------------------------------------------------------------------
+
+func _style_edit(le: LineEdit, width: float = 56.0) -> void:
+	le.custom_minimum_size = Vector2(width, 26)
+	le.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	le.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	le.select_all_on_focus = true
+	le.add_theme_font_override("font", UIKit.font("regular"))
+	le.add_theme_font_size_override("font_size", 11)
+	le.add_theme_color_override("font_color", TEXT)
+	le.add_theme_color_override("caret_color", Schema.C_AMBER)
+	le.add_theme_color_override("font_placeholder_color", MUTED)
+	le.add_theme_stylebox_override("normal", UIKit.stylebox(Color(1, 1, 1, 0.07), 6, Color(1, 1, 1, 0.16), 1, 6, 3))
+	le.add_theme_stylebox_override("focus", UIKit.stylebox(Color(1, 1, 1, 0.1), 6, Schema.C_AMBER, 1, 6, 3))
+
+func _fmt_pct(v: float) -> String:
+	if absf(v - round(v)) < 0.05:
+		return "%d" % int(round(v))
+	return "%.1f" % v
+
+func _fmt_int(n: int) -> String:
+	## 12345 -> "12,345"
+	var digits: String = str(absi(n))
+	var out: String = ""
+	var count: int = 0
+	for i in range(digits.length() - 1, -1, -1):
+		out = digits[i] + out
+		count += 1
+		if count % 3 == 0 and i > 0:
+			out = "," + out
+	return ("-" if n < 0 else "") + out
+
+func _build_bom(outer: VBoxContainer) -> void:
+	_bom_box = UIKit.vbox(6)
+	_bom_box.visible = false
+	outer.add_child(_bom_box)
+	var bx: VBoxContainer = _bom_box
+	bx.add_child(_caption("BOM & COST  ·  LIVE TAKEOFF & ESTIMATE"))
+	var total_row := UIKit.hbox(8)
+	_bom_total_label = UIKit.label("—", 27, TEXT, "display")
+	total_row.add_child(_bom_total_label)
+	total_row.add_child(UIKit.spacer())
+	_bom_delta_label = UIKit.label("", 11, MUTED, "bold")
+	_bom_delta_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_bom_delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_bom_delta_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	total_row.add_child(_bom_delta_label)
+	bx.add_child(total_row)
+	_bom_meta_label = UIKit.wrapped_label("", 10, MUTED, "regular", LEFT_W - 36.0)
+	bx.add_child(_bom_meta_label)
+	_bom_warning_label = UIKit.wrapped_label("", 10, Schema.C_AMBER, "regular", LEFT_W - 36.0)
+	_bom_warning_label.visible = false
+	bx.add_child(_bom_warning_label)
+	var waste_row := UIKit.hbox(5)
+	waste_row.add_child(UIKit.label("Waste %", 10, MUTED, "bold"))
+	waste_row.add_child(UIKit.label("lumber", 10, MUTED, "regular"))
+	_waste_edit = LineEdit.new()
+	_style_edit(_waste_edit, 44.0)
+	_waste_edit.text = _fmt_pct(_waste_pct)
+	_waste_edit.tooltip_text = "Lumber waste allowance in percent. Pieces are rounded up after waste is added."
+	_waste_edit.text_submitted.connect(_on_waste_submitted.bind(true))
+	_waste_edit.focus_exited.connect(_on_waste_focus_lost.bind(true))
+	waste_row.add_child(_waste_edit)
+	waste_row.add_child(UIKit.label("sheets & finishes", 10, MUTED, "regular"))
+	_sheet_waste_edit = LineEdit.new()
+	_style_edit(_sheet_waste_edit, 44.0)
+	_sheet_waste_edit.text = _fmt_pct(_sheet_waste_pct)
+	_sheet_waste_edit.tooltip_text = "Waste allowance for sheet goods, roofing and flooring, in percent."
+	_sheet_waste_edit.text_submitted.connect(_on_waste_submitted.bind(false))
+	_sheet_waste_edit.focus_exited.connect(_on_waste_focus_lost.bind(false))
+	waste_row.add_child(_sheet_waste_edit)
+	waste_row.add_child(UIKit.spacer())
+	bx.add_child(waste_row)
+	_bom_scroll = ScrollContainer.new()
+	_bom_scroll.custom_minimum_size = Vector2(LEFT_W - 36.0, BOM_SCROLL_H)
+	_bom_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bom_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_bom_scroll.follow_focus = true
+	_bom_scroll.add_theme_stylebox_override("panel", UIKit.stylebox(Color(0, 0, 0, 0.18), 10, Color(1, 1, 1, 0.06), 1, 8, 7))
+	bx.add_child(_bom_scroll)
+	_bom_list = UIKit.vbox(4)
+	_bom_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bom_scroll.add_child(_bom_list)
+	_bom_btn_row = UIKit.hbox(5)
+	var csv_btn := UIKit.compact_button("Export CSV", false, true, 0.0, 11)
+	csv_btn.custom_minimum_size = Vector2(0, 30)
+	csv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	csv_btn.tooltip_text = "Write the line items to a CSV file in the Housewright exports folder."
+	csv_btn.pressed.connect(_on_export_bom.bind("csv"))
+	_bom_btn_row.add_child(csv_btn)
+	var json_btn := UIKit.compact_button("Export JSON", false, true, 0.0, 11)
+	json_btn.custom_minimum_size = Vector2(0, 30)
+	json_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	json_btn.tooltip_text = "Write the full takeoff (line items, totals, assumptions) to a JSON file."
+	json_btn.pressed.connect(_on_export_bom.bind("json"))
+	_bom_btn_row.add_child(json_btn)
+	_prices_btn = UIKit.compact_button("Edit prices", false, true, 0.0, 11)
+	_prices_btn.custom_minimum_size = Vector2(0, 30)
+	_prices_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_prices_btn.tooltip_text = "Edit the unit price catalog. Only changed prices are saved to your user override file."
+	_prices_btn.pressed.connect(_on_toggle_prices)
+	_bom_btn_row.add_child(_prices_btn)
+	bx.add_child(_bom_btn_row)
+	_bom_price_row = UIKit.hbox(5)
+	_bom_price_row.visible = false
+	var save_btn := UIKit.compact_button("Save prices", true, true, 0.0, 11)
+	save_btn.custom_minimum_size = Vector2(0, 30)
+	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_btn.tooltip_text = "Save the changed prices to your user override file and recalculate."
+	save_btn.pressed.connect(_on_save_prices)
+	_bom_price_row.add_child(save_btn)
+	var back_btn := UIKit.compact_button("Back to BOM", false, true, 0.0, 11)
+	back_btn.custom_minimum_size = Vector2(0, 30)
+	back_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back_btn.pressed.connect(_on_toggle_prices)
+	_bom_price_row.add_child(back_btn)
+	bx.add_child(_bom_price_row)
+	_bom_note_label = UIKit.wrapped_label(BOM_NOTE, 9, Color(0.85, 0.82, 0.76, 0.55), "regular", LEFT_W - 36.0)
+	bx.add_child(_bom_note_label)
+
+func _on_tab_pressed(tab: String) -> void:
+	_bom_open = tab == "bom"
+	_bom_mode = "items"
+	_refresh()
+	if _bom_open:
+		_update_bom_summary()
+		_rebuild_bom_list()
+		if _takeoff_dirty or _takeoff_cache.is_empty():
+			_schedule_takeoff()
+	_layout()
+
+func _on_project_changed(reason: String) -> void:
+	if reason == "preview":
+		return
+	if reason == "load":
+		_takeoff_cache = {}
+		_takeoff_prev = {}
+		_takeoff_delta = {}
+		_bom_prices = {}
+		_bom_mode = "items"
+	elif not _takeoff_cache.is_empty():
+		_takeoff_prev = _takeoff_cache
+	_takeoff_dirty = true
+	if _bom_open and AppState.workspace == "build" and _bom_mode == "items":
+		_schedule_takeoff()
+
+func _schedule_takeoff() -> void:
+	if _takeoff_scheduled:
+		return
+	_takeoff_scheduled = true
+	if _bom_note_label != null and not _takeoff_cache.is_empty():
+		_bom_note_label.text = "Recalculating takeoff…"
+	call_deferred("_compute_takeoff_now")
+
+func _compute_takeoff_now() -> void:
+	_takeoff_scheduled = false
+	if not _bom_open or AppState.workspace != "build" or _bom_mode != "items":
+		return
+	if not _takeoff_dirty and not _takeoff_cache.is_empty():
+		return
+	var opts: Dictionary = {
+		"waste_pct": _waste_pct,
+		"sheet_waste_pct": _sheet_waste_pct,
+		"override_path": _takeoff_override_path,
+	}
+	var t: Dictionary = Takeoff.compute(AppState.project, opts)
+	_takeoff_cache = t
+	_takeoff_dirty = false
+	_takeoff_delta = {}
+	if not _takeoff_prev.is_empty():
+		_takeoff_delta = Takeoff.diff(_takeoff_prev, _takeoff_cache)
+	_takeoff_prev = {}
+	_bom_note_label.text = BOM_NOTE
+	_update_bom_summary()
+	if _bom_mode == "items":
+		_rebuild_bom_list()
+	_layout()
+
+func _bom_currency() -> String:
+	return str(_takeoff_cache.get("totals", {}).get("currency", "USD"))
+
+func _update_bom_summary() -> void:
+	if _bom_total_label == null:
+		return
+	if _takeoff_cache.is_empty():
+		_bom_total_label.text = "—"
+		_bom_delta_label.text = ""
+		_bom_delta_label.tooltip_text = ""
+		_bom_meta_label.text = ""
+		_bom_warning_label.visible = false
+		return
+	var totals: Dictionary = _takeoff_cache.get("totals", {})
+	var meta: Dictionary = _takeoff_cache.get("meta", {})
+	var cur: String = _bom_currency()
+	_bom_total_label.text = Takeoff.format_money(float(totals.get("cost", 0.0)), cur)
+	var d: Dictionary = _takeoff_delta
+	_bom_delta_label.tooltip_text = ""
+	if d.is_empty() or not bool(d.get("changed", false)):
+		_bom_delta_label.text = "No change since last edit"
+		_bom_delta_label.add_theme_color_override("font_color", MUTED)
+	else:
+		var delta: float = float(d.get("cost_delta", 0.0))
+		if absf(delta) < 0.005:
+			_bom_delta_label.text = "Quantities changed, cost unchanged"
+			_bom_delta_label.add_theme_color_override("font_color", Schema.C_AMBER)
+		else:
+			var sign_str: String = "+" if delta > 0.0 else "−"
+			_bom_delta_label.text = "%s%s since last edit" % [sign_str, Takeoff.format_money(absf(delta), cur)]
+			_bom_delta_label.add_theme_color_override("font_color", Schema.C_AMBER if delta > 0.0 else Schema.C_OK)
+		var lines: Array[String] = []
+		for dd in d.get("qty_deltas", []):
+			if dd is Dictionary and lines.size() < 10:
+				var qd: Dictionary = dd
+				var unit_txt: String = str(qd.get("unit", ""))
+				var cdelta: float = float(qd.get("delta_cost", 0.0))
+				lines.append("%s: %s → %s (%s%s)" % [
+					str(qd.get("label", qd.get("key", ""))),
+					Takeoff.format_qty(float(qd.get("qty_prev", 0.0)), unit_txt),
+					Takeoff.format_qty(float(qd.get("qty", 0.0)), unit_txt),
+					"+" if cdelta >= 0.0 else "−",
+					Takeoff.format_money(absf(cdelta), cur),
+				])
+		_bom_delta_label.tooltip_text = "\n".join(lines)
+	var waste_note: String = ""
+	if float(meta.get("stud_oc_mm", 0.0)) > 0.0:
+		waste_note = " · studs %.1f in o.c." % (float(meta["stud_oc_mm"]) / 25.4)
+	_bom_meta_label.text = "%d members · %s bf · %.1f m³ concrete · %d line items%s" % [
+		int(meta.get("member_count", 0)),
+		_fmt_int(int(round(float(meta.get("board_feet", 0.0))))),
+		float(meta.get("concrete_m3", 0.0)),
+		int(meta.get("section_count", 0)),
+		waste_note,
+	]
+	var warn: String = str(meta.get("prices_warning", ""))
+	_bom_warning_label.visible = warn != ""
+	_bom_warning_label.text = warn
+
+func _bom_row(left_title: String, left_sub: String, right_value: String, tip: String, value_color: Color = TEXT) -> Control:
+	var row := UIKit.hbox(6)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.tooltip_text = tip
+	var left := UIKit.vbox(0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t := UIKit.label(left_title, 11, TEXT, "bold")
+	t.clip_text = true
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_child(t)
+	var s := UIKit.label(left_sub, 9, MUTED, "regular")
+	s.clip_text = true
+	s.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_child(s)
+	row.add_child(left)
+	var rv := UIKit.label(right_value, 11, value_color, "bold")
+	rv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	rv.custom_minimum_size.x = 74
+	row.add_child(rv)
+	return row
+
+func _bom_group_header(text: String, total_text: String) -> Control:
+	var row := UIKit.hbox(6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := UIKit.label(text.to_upper(), 9, Schema.C_AMBER, "bold")
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.clip_text = true
+	row.add_child(l)
+	var r := UIKit.label(total_text, 10, Schema.C_AMBER, "bold")
+	r.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(r)
+	return row
+
+func _clear_bom_list() -> void:
+	for c in _bom_list.get_children():
+		_bom_list.remove_child(c)
+		c.free()
+	_price_edits.clear()
+
+func _rebuild_bom_list() -> void:
+	if _bom_list == null:
+		return
+	_clear_bom_list()
+	_bom_btn_row.visible = _bom_mode == "items"
+	_bom_price_row.visible = _bom_mode == "prices"
+	_prices_btn.text = "Edit prices"
+	if _bom_mode == "prices":
+		_build_price_editor()
+		return
+	if _takeoff_cache.is_empty():
+		_bom_list.add_child(UIKit.wrapped_label("Calculating takeoff…", 11, MUTED, "regular", LEFT_W - 56.0))
+		return
+	var sections: Array = _takeoff_cache.get("sections", [])
+	var by_group: Dictionary = _takeoff_cache.get("totals", {}).get("by_group", {})
+	var cur: String = _bom_currency()
+	if sections.is_empty():
+		_bom_list.add_child(UIKit.wrapped_label("No measurable members in this project yet. Add walls and openings to see a takeoff.", 11, MUTED, "regular", LEFT_W - 56.0))
+		return
+	var cur_group: String = ""
+	for sv in sections:
+		if not (sv is Dictionary):
+			continue
+		var s: Dictionary = sv
+		var g: String = str(s.get("group", ""))
+		if g != cur_group:
+			cur_group = g
+			_bom_list.add_child(_bom_group_header(str(Takeoff.GROUP_LABELS.get(g, g)), Takeoff.format_money(float(by_group.get(g, 0.0)), cur)))
+		var unit: String = str(s.get("unit", ""))
+		var qty_txt: String = "%s → %s" % [Takeoff.format_qty(float(s.get("qty", 0.0)), unit), Takeoff.format_qty(float(s.get("qty_with_waste", 0.0)), unit)]
+		var sub: String = "%s @ %s each" % [qty_txt, Takeoff.format_money(float(s.get("unit_price", 0.0)), cur)]
+		if float(s.get("waste_pct", 0.0)) > 0.0:
+			sub += " · +%s%% waste" % _fmt_pct(float(s.get("waste_pct", 0.0)))
+		var note: String = str(s.get("note", ""))
+		if note != "":
+			sub += note
+		var tip: String = "%s\n%s" % [str(s.get("label", "")), sub]
+		_bom_list.add_child(_bom_row(str(s.get("label", "")), sub, Takeoff.format_money(float(s.get("line_total", 0.0)), cur), tip))
+
+func _build_price_editor() -> void:
+	var prices: Dictionary = _bom_prices if not _bom_prices.is_empty() else Takeoff.load_prices(_takeoff_override_path)
+	_bom_prices = prices
+	var path_note: String = "Change a price and press Save prices. Only changed entries are saved to %s." % str(prices.get("override_path", Takeoff.USER_PRICES_PATH))
+	_bom_list.add_child(UIKit.wrapped_label(path_note, 9, MUTED, "regular", LEFT_W - 56.0))
+	var items: Dictionary = prices.get("items", {})
+	var keys: Array = items.keys()
+	keys.sort()
+	for kv in keys:
+		var key: String = str(kv)
+		var it: Dictionary = items[kv]
+		var row := UIKit.hbox(5)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var lv := UIKit.vbox(0)
+		lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var lbl := UIKit.label(str(it.get("label", key)), 10, TEXT, "regular")
+		lbl.clip_text = true
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lv.add_child(lbl)
+		var kl := UIKit.label("%s · per %s" % [key, str(it.get("unit", ""))], 8, MUTED, "regular")
+		kl.clip_text = true
+		kl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lv.add_child(kl)
+		row.add_child(lv)
+		var le := LineEdit.new()
+		_style_edit(le, 58.0)
+		le.text = "%.2f" % float(it.get("price", 0.0))
+		le.tooltip_text = "%s: price per %s" % [str(it.get("label", key)), str(it.get("unit", "unit"))]
+		row.add_child(le)
+		_price_edits[key] = le
+		_bom_list.add_child(row)
+
+func _on_toggle_prices() -> void:
+	_bom_mode = "items" if _bom_mode == "prices" else "prices"
+	_rebuild_bom_list()
+	_layout()
+
+func _on_save_prices() -> void:
+	var defaults: Dictionary = Takeoff.load_default_prices()
+	var default_items: Dictionary = defaults.get("items", {})
+	var base: Dictionary = _bom_prices.duplicate(true)
+	var items: Dictionary = base.get("items", {})
+	var changed: Array[String] = []
+	for kv in _price_edits.keys():
+		var key: String = str(kv)
+		var le: LineEdit = _price_edits[key]
+		var txt: String = le.text.strip_edges().replace("$", "").replace(",", "")
+		if txt == "" or not txt.is_valid_float():
+			AppState.show_toast("warning", "Price for %s is not a number." % key)
+			return
+		var v: float = maxf(0.0, txt.to_float())
+		var cur: Dictionary = items.get(key, {})
+		cur["price"] = snappedf(v, 0.0001)
+		items[key] = cur
+		var def_price: float = float(default_items.get(key, {}).get("price", 0.0))
+		if absf(v - def_price) > 0.00005:
+			changed.append(key)
+	base["items"] = items
+	var override: Dictionary = {"currency": base.get("currency", "USD"), "items": {}}
+	for k in changed:
+		override["items"][k] = items[k]
+	var res: Dictionary = Takeoff.save_user_prices(override, _takeoff_override_path)
+	if not bool(res.get("ok", false)):
+		AppState.show_toast("error", "Could not save prices: %s" % str(res.get("error", "")))
+		return
+	_bom_prices = base
+	AppState.show_toast("success", "Saved %d price override(s) to %s." % [changed.size(), str(res.get("path", ""))])
+	_takeoff_prev = {}
+	_takeoff_delta = {}
+	_takeoff_dirty = true
+	_bom_mode = "items"
+	_rebuild_bom_list()
+	_update_bom_summary()
+	_schedule_takeoff()
+	_layout()
+
+func _apply_waste(is_lumber: bool, text: String) -> void:
+	var t: String = text.strip_edges().replace("%", "")
+	var v: float = 0.0
+	if t.is_valid_float():
+		v = clampf(t.to_float(), 0.0, 50.0)
+	var cur: float = _waste_pct if is_lumber else _sheet_waste_pct
+	if is_lumber:
+		_waste_pct = v
+	else:
+		_sheet_waste_pct = v
+	_waste_edit.text = _fmt_pct(_waste_pct)
+	_sheet_waste_edit.text = _fmt_pct(_sheet_waste_pct)
+	if absf(v - cur) < 1e-6:
+		return
+	_takeoff_prev = {}
+	_takeoff_delta = {}
+	_takeoff_dirty = true
+	if _bom_open and AppState.workspace == "build" and _bom_mode == "items":
+		_schedule_takeoff()
+
+func _on_waste_submitted(text: String, is_lumber: bool) -> void:
+	_apply_waste(is_lumber, text)
+
+func _on_waste_focus_lost(is_lumber: bool) -> void:
+	if _waste_edit == null:
+		return
+	_apply_waste(is_lumber, _waste_edit.text if is_lumber else _sheet_waste_edit.text)
+
+func _on_export_bom(kind: String) -> void:
+	if _takeoff_cache.is_empty():
+		AppState.show_toast("info", "The takeoff is still being calculated.")
+		return
+	var res: Dictionary = Takeoff.export_csv(_takeoff_cache, "") if kind == "csv" else Takeoff.export_json(_takeoff_cache, "")
+	if not bool(res.get("ok", false)):
+		AppState.show_toast("error", "Export failed: %s" % str(res.get("error", "")))
+		return
+	var path: String = str(res.get("path", ""))
+	var shown: String = ProjectSettings.globalize_path(path) if path.begins_with("user://") else path
+	AppState.show_toast("success", "%s exported: %s (%d bytes)." % [kind.to_upper(), shown, int(res.get("bytes", 0))])
 
 func _build_right() -> void:
 	_right_panel = UIKit.glass_panel(18, 15, 18)
@@ -349,6 +837,10 @@ func _refresh() -> void:
 	visible = is_ws
 	if not is_ws:
 		return
+	_seq_box.visible = not _bom_open
+	_bom_box.visible = _bom_open
+	UIKit.retint_compact(_tab_seq_btn, not _bom_open, true)
+	UIKit.retint_compact(_tab_bom_btn, _bom_open, true)
 	var b: Dictionary = AppState.build
 	var idx: float = clampf(float(b.get("stageIndex", 5.0)), 0.0, 5.0)
 	var info: Dictionary = Layers.stage_info(idx)
@@ -417,6 +909,8 @@ func _refresh() -> void:
 	var prose_pct := int(round(idx / 5.0 * 100.0))
 	_timeline_note.text = "Curated demo sequence — illustrative layers are for design exploration and education only, not a construction schedule or building instructions.  ·  Timeline %d%%" % prose_pct
 	_syncing = false
+	if _bom_box != null and _bom_box.visible:
+		_update_bom_summary()
 	_layout()
 
 # ---------------------------------------------------------------------------

@@ -49,6 +49,10 @@ const C_MEP := {
 	"plumbing": Color(0.27, 0.5, 0.72, 0.95),
 	"hvac": Color(0.3, 0.52, 0.4, 0.95),
 }
+const C_IRC_ERROR := Color(0.7, 0.25, 0.2, 1.0)
+const C_IRC_WARNING := Color(0.76, 0.43, 0.2, 1.0)
+const C_IRC_INFO := Color(0.33, 0.42, 0.33, 1.0)
+const IRC_BADGE_OFFSET := Vector2(-9.0, -9.0)
 
 var _font_display: Font
 var _font_regular: Font
@@ -329,6 +333,10 @@ func draw_all(canvas: CanvasItem, ctx: Dictionary) -> void:
 			var pr := _rect_s(ctx, Geometry.wall_rect(pw)).grow(3.0)
 			_draw_dashed_rect(canvas, pr, C_WALL_BAD if preview_invalid else Schema.C_AMBER, 2.6, 7.0, 4.0)
 
+	# 9b. IRC code-check overlay (advisory; only when the workspace toggle is on).
+	if bool(ctx.get("irc_enabled", false)):
+		_draw_irc_overlay(canvas, ctx, project, active_id)
+
 	# 10. Last-change outline.
 	_draw_last_change(canvas, ctx, project)
 
@@ -344,8 +352,11 @@ func draw_all(canvas: CanvasItem, ctx: Dictionary) -> void:
 			_draw_pill(canvas, pill, Schema.C_AMBER_SOFT, Schema.C_AMBER, 1, 12)
 			_draw_text_centered(canvas, txt, pill.position + pill.size * 0.5, _font_bold, 11, Schema.C_INK)
 
-	# 12. Measure overlay.
+	# 12. Measure overlay, then the reference-image calibration guide (2-point scaling tool).
 	_draw_measure(canvas, ctx)
+	var underlay_tool = ctx.get("underlay")
+	if underlay_tool != null and underlay_tool.has_method("draw_calibration"):
+		underlay_tool.draw_calibration(canvas, ctx)
 
 	# 13. Invalid-drag explanation callout.
 	if preview_invalid:
@@ -1259,6 +1270,132 @@ func _snap_live(ctx: Dictionary, world: Vector2) -> Vector2:
 	if snap_project is Dictionary:
 		return PlanSnap.snap_with_endpoints(world, snap_project)
 	return world
+
+
+# ---------------------------------------------------------------------------
+# IRC code-check overlay
+# ---------------------------------------------------------------------------
+
+func _irc_color(sev: String) -> Color:
+	match sev:
+		"error": return C_IRC_ERROR
+		"warning": return C_IRC_WARNING
+	return C_IRC_INFO
+
+
+func _irc_world_rect(d: Dictionary) -> Rect2:
+	## Tiny or empty rects (for example a project-wide note) become a 0.5 m marker square.
+	var r: Rect2 = d.get("world_rect", Rect2())
+	if r.size.x < 0.05 or r.size.y < 0.05:
+		var c := r.position + r.size * 0.5
+		r = Rect2(c - Vector2(0.25, 0.25), Vector2(0.5, 0.5))
+	return r
+
+
+func _irc_badge_center(ctx: Dictionary, d: Dictionary) -> Vector2:
+	## Marker badge position; HWPlanView._irc_badge_screen() uses the same formula for hit testing.
+	return _w2s(ctx, _irc_world_rect(d).position) + IRC_BADGE_OFFSET
+
+
+func _draw_irc_overlay(canvas: CanvasItem, ctx: Dictionary, project: Dictionary, active_id: String) -> void:
+	var all_diags: Array = ctx.get("irc_diagnostics", [])
+	if all_diags.is_empty():
+		return
+	var sel_id := str(ctx.get("irc_selected", ""))
+	var hover_id := str(ctx.get("irc_hover", ""))
+	var canvas_size: Vector2 = ctx.get("size", Vector2.ZERO)
+	var active: Array = []
+	for d_any in all_diags:
+		if not (d_any is Dictionary):
+			continue
+		var d: Dictionary = d_any
+		var lid := str(d.get("level_id", ""))
+		if lid != "" and lid != active_id:
+			continue
+		active.append(d)
+	if active.is_empty():
+		return
+	# 1. Region outlines on the plan (dashed and quiet unless hovered or selected).
+	for d_any in active:
+		var d: Dictionary = d_any
+		var did := str(d.get("id", ""))
+		var col := _irc_color(str(d.get("severity", "info")))
+		var sr := _rect_s(ctx, _irc_world_rect(d))
+		var is_sel := did == sel_id
+		var is_hover := did == hover_id
+		canvas.draw_rect(sr, Color(col, 0.11 if is_sel else 0.045), true)
+		if is_sel:
+			canvas.draw_rect(sr.grow(2.0), col, false, 2.6)
+			canvas.draw_rect(sr.grow(4.5), Color(col, 0.2), false, 1.2)
+		else:
+			_draw_dashed_rect(canvas, sr.grow(1.0), Color(col, 0.95 if is_hover else 0.55), 2.2 if is_hover else 1.5, 7.0 if is_hover else 5.0, 4.0)
+	# 2. Marker badges, drawn on top so they stay clickable above walls and furniture.
+	for d_any in active:
+		var d: Dictionary = d_any
+		var did := str(d.get("id", ""))
+		var sev := str(d.get("severity", "info"))
+		var col := _irc_color(sev)
+		var is_sel := did == sel_id
+		var is_hover := did == hover_id
+		var bc := _irc_badge_center(ctx, d)
+		var radius := 11.0 if (is_sel or is_hover) else 9.5
+		if is_sel:
+			canvas.draw_circle(bc, radius + 4.0, Color(col, 0.24))
+		canvas.draw_circle(bc, radius + 1.5, Schema.C_CARD)
+		canvas.draw_circle(bc, radius, col)
+		var glyph := "i" if sev == "info" else "!"
+		_draw_text_centered(canvas, glyph, bc + Vector2(0.0, 0.5), _font_bold, 13, Schema.C_CARD)
+	# 3. One info card for the hovered finding, or the selected one when nothing is hovered.
+	var tip_id := hover_id if hover_id != "" else sel_id
+	var tip: Dictionary = {}
+	for d_any in active:
+		var d: Dictionary = d_any
+		if str(d.get("id", "")) == tip_id:
+			tip = d
+			break
+	if tip.is_empty() or tip_id == "":
+		return
+	_draw_irc_card(canvas, ctx, tip, canvas_size)
+
+
+func _draw_irc_card(canvas: CanvasItem, ctx: Dictionary, tip: Dictionary, canvas_size: Vector2) -> void:
+	var col := _irc_color(str(tip.get("severity", "info")))
+	var head := "IRC %s  ·  %s" % [str(tip.get("code_ref", "")), str(tip.get("title", ""))]
+	var body := str(tip.get("message", ""))
+	var foot := "Suggested fix: %s" % str(tip.get("suggested_fix", ""))
+	var foot_short := foot if foot.length() <= 96 else foot.substr(0, 95) + "…"
+	var pad := 12.0
+	var card_w := clampf(maxf(300.0, _text_w(head, _font_bold, 11) + pad * 2.0), 260.0, maxf(260.0, canvas_size.x - 16.0))
+	var text_w := card_w - pad * 2.0
+	var body_size := _font_regular.get_multiline_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, text_w, 11)
+	var line_h := 11.0 * 1.45
+	var body_h := minf(body_size.y, line_h * 4.0 + 4.0)
+	var card_h := pad + 14.0 + 5.0 + body_h + 6.0 + 13.0 + pad
+	var bc := _irc_badge_center(ctx, tip)
+	var pos := Vector2(bc.x + 16.0, bc.y + 14.0)
+	pos.x = clampf(pos.x, 8.0, maxf(8.0, canvas_size.x - card_w - 8.0))
+	if pos.y + card_h > canvas_size.y - 8.0:
+		pos.y = maxf(8.0, bc.y - 14.0 - card_h)
+	var rect := Rect2(pos, Vector2(card_w, card_h))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.988, 0.972, 0.94, 0.98)
+	sb.border_color = col
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 10
+	sb.corner_radius_top_right = 10
+	sb.corner_radius_bottom_left = 10
+	sb.corner_radius_bottom_right = 10
+	sb.shadow_color = Color(0.05, 0.07, 0.05, 0.22)
+	sb.shadow_size = 8
+	sb.shadow_offset = Vector2(0, 3)
+	sb.anti_aliasing = true
+	canvas.draw_style_box(sb, rect)
+	_draw_text(canvas, head, rect.position + Vector2(pad, pad + 11.0), _font_bold, 11, col)
+	canvas.draw_multiline_string(_font_regular, rect.position + Vector2(pad, pad + 14.0 + 5.0 + 10.0), body, HORIZONTAL_ALIGNMENT_LEFT, text_w, 11, 4, Schema.C_INK)
+	_draw_text(canvas, foot_short, Vector2(rect.position.x + pad, rect.end.y - pad), _font_medium, 10, Schema.C_INK_SOFT)
 
 
 func _draw_last_change(canvas: CanvasItem, ctx: Dictionary, project: Dictionary) -> void:

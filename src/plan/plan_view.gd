@@ -16,6 +16,9 @@ class_name HWPlanView
 signal place_requested(type: String, pos: Vector2)
 signal placement_cancelled
 signal hint_changed(text: String, is_error: bool)
+signal irc_diagnostic_clicked(id: String)
+signal underlay_calibration_picked(underlay_id: String, p1: Vector2, p2: Vector2)
+signal underlay_calibration_cancelled
 
 const Geometry = preload("res://src/core/geometry.gd")
 const Schema = preload("res://src/core/schema.gd")
@@ -58,6 +61,10 @@ var _mouse_in := false
 var _current_hint := ""
 var _current_hint_error := false
 var _built_once := false
+var _irc_enabled: bool = false
+var _irc_diags: Array = []
+var _irc_selected: String = ""
+var _irc_hover: String = ""
 
 
 func _ready() -> void:
@@ -123,8 +130,10 @@ func _notification(what: int) -> void:
 			fit_view()
 	elif what == NOTIFICATION_MOUSE_EXIT:
 		_mouse_in = false
-		if str(_hover.get("kind", "")) != "":
+		if str(_hover.get("kind", "")) != "" or _irc_hover != "":
 			_hover = {"kind": "", "id": ""}
+			_irc_hover = ""
+			_emit_hint_now()
 			queue_redraw()
 
 
@@ -134,6 +143,7 @@ func _on_workspace_changed(_ws: String) -> void:
 	if _placement_type != "":
 		_placement_type = ""
 		placement_cancelled.emit()
+	_irc_hover = ""
 	queue_redraw()
 
 
@@ -200,6 +210,106 @@ func flash_error(msg: String) -> void:
 
 func emit_tool_hint() -> void:
 	_emit_hint_now()
+
+
+# ---------------------------------------------------------------------------
+# IRC code-check overlay (diagnostics come from HWIRCValidator via HWPlanWorkspace)
+# ---------------------------------------------------------------------------
+
+func set_irc_enabled(enabled: bool) -> void:
+	## Shows or hides the advisory IRC findings on the plan. Off leaves the plan unchanged.
+	if _irc_enabled == enabled:
+		return
+	_irc_enabled = enabled
+	if not enabled:
+		_irc_selected = ""
+		_irc_hover = ""
+	_emit_hint_now()
+	queue_redraw()
+
+
+func is_irc_enabled() -> bool:
+	return _irc_enabled
+
+
+func set_irc_diagnostics(diagnostics: Array) -> void:
+	## Replaces the diagnostics drawn on the plan. Only findings on the active level draw.
+	_irc_diags = diagnostics.duplicate()
+	if _irc_selected != "" and _irc_diag_by_id(_irc_selected).is_empty():
+		_irc_selected = ""
+	if _irc_hover != "" and _irc_diag_by_id(_irc_hover).is_empty():
+		_irc_hover = ""
+	queue_redraw()
+
+
+func focus_irc(diag_id: String) -> bool:
+	## Highlights one finding on the plan and pans it into view when its marker is off-screen.
+	var d: Dictionary = _irc_diag_by_id(diag_id)
+	if d.is_empty():
+		return false
+	_irc_selected = diag_id
+	if size.x > 20.0 and size.y > 20.0:
+		var sp := _irc_badge_screen(d)
+		if sp.x < 24.0 or sp.y < 24.0 or sp.x > size.x - 24.0 or sp.y > size.y - 24.0:
+			_view_center = _irc_rect_for(d).get_center()
+			_user_view = true
+	_emit_hint_now()
+	queue_redraw()
+	return true
+
+
+func clear_irc_focus() -> void:
+	if _irc_selected == "" and _irc_hover == "":
+		return
+	_irc_selected = ""
+	_irc_hover = ""
+	_emit_hint_now()
+	queue_redraw()
+
+
+func irc_selected_id() -> String:
+	return _irc_selected
+
+
+func _irc_diag_by_id(id: String) -> Dictionary:
+	for d in _irc_diags:
+		if d is Dictionary and str(d.get("id", "")) == id:
+			return d
+	return {}
+
+
+func _irc_rect_for(d: Dictionary) -> Rect2:
+	## Same normalisation as HWPlanRenderer._irc_world_rect: tiny rects grow to 0.5 m markers.
+	var r: Rect2 = d.get("world_rect", Rect2())
+	if r.size.x < 0.05 or r.size.y < 0.05:
+		var c := r.position + r.size * 0.5
+		r = Rect2(c - Vector2(0.25, 0.25), Vector2(0.5, 0.5))
+	return r
+
+
+func _irc_badge_screen(d: Dictionary) -> Vector2:
+	## Screen position of a finding's marker badge (top-left corner of its world rect, -9 px).
+	return world_to_screen(_irc_rect_for(d).position) + Vector2(-9.0, -9.0)
+
+
+func _irc_badge_at(local: Vector2) -> String:
+	## Id of the diagnostic marker badge under a local canvas point, or "" when none.
+	if not _irc_enabled:
+		return ""
+	var active_id := _active_level_id()
+	var best := ""
+	var best_dist := 15.0
+	for d in _irc_diags:
+		if not (d is Dictionary):
+			continue
+		var lid := str(d.get("level_id", ""))
+		if lid != "" and lid != active_id:
+			continue
+		var dist := _irc_badge_screen(d).distance_to(local)
+		if dist <= best_dist:
+			best_dist = dist
+			best = str(d.get("id", ""))
+	return best
 
 
 # ---------------------------------------------------------------------------
@@ -343,6 +453,10 @@ func cancel_interaction() -> void:
 	if _underlay.is_dragging():
 		_underlay.cancel_drag()
 		had = true
+	if _underlay.is_calibrating():
+		_underlay.cancel_calibration()
+		underlay_calibration_cancelled.emit()
+		had = true
 	if _placement_type != "":
 		_placement_type = ""
 		placement_cancelled.emit()
@@ -358,7 +472,47 @@ func cancel_interaction() -> void:
 	queue_redraw()
 
 
+func begin_underlay_calibration(underlay_id: String) -> bool:
+	## Enters 2-point calibration for a reference image on the active level (Phase 2C). The next
+	## two left clicks on the plan are routed to HWPlanUnderlay; when the second lands,
+	## `underlay_calibration_picked(id, p1, p2)` is emitted and the caller asks for the real size.
+	if _drag.size() > 0 or _underlay.is_dragging():
+		cancel_interaction()
+	if _any_tool_state():
+		_reset_tool_states()
+	if not _underlay.begin_calibration(AppState.project, underlay_id):
+		return false
+	if _placement_type != "":
+		_placement_type = ""
+		placement_cancelled.emit()
+	_hover = {"kind": "", "id": ""}
+	grab_focus()
+	_update_cursor()
+	_emit_hint_now()
+	queue_redraw()
+	return true
+
+
+func cancel_underlay_calibration() -> void:
+	## Leaves calibration mode without changing the underlay.
+	if not _underlay.is_calibrating():
+		return
+	_underlay.cancel_calibration()
+	underlay_calibration_cancelled.emit()
+	_update_cursor()
+	_emit_hint_now()
+	queue_redraw()
+
+
+func is_calibrating_underlay() -> bool:
+	return _underlay.is_calibrating()
+
+
 func _default_hint() -> String:
+	if _underlay.is_calibrating():
+		if _underlay.calibration_points().is_empty():
+			return "Calibrate reference · click the first point on a known wall · Esc cancels"
+		return "Calibrate reference · click the second point on the same wall · Esc cancels"
 	if _placement_type != "":
 		return "Click the plan to place a %s · Esc cancels" % _placement_type.replace("-", " ")
 	if _tool != "select":
@@ -389,6 +543,11 @@ func _emit_hint_now() -> void:
 			err = true
 		elif str(_drag.get("warning", "")) != "":
 			text = "Valid, with a note: " + str(_drag.get("warning", ""))
+	if _irc_hover != "" and _drag.is_empty():
+		var hd: Dictionary = _irc_diag_by_id(_irc_hover)
+		if not hd.is_empty():
+			text = "IRC Check · %s · %s · click the marker to inspect" % [str(hd.get("code_ref", "")), str(hd.get("title", ""))]
+			err = false
 	if text != _current_hint or err != _current_hint_error:
 		_current_hint = text
 		_current_hint_error = err
@@ -413,6 +572,9 @@ func _on_project_changed(reason: String) -> void:
 		_hover = {"kind": "", "id": ""}
 		_reset_tool_states()
 		_underlay.cancel_drag()
+		if _underlay.is_calibrating():
+			_underlay.cancel_calibration()
+			underlay_calibration_cancelled.emit()
 		if reason == "load":
 			_underlay.on_project_reloaded()
 			_placement_type = ""
@@ -445,6 +607,10 @@ func _on_state_changed() -> void:
 			_drag = {}
 		_reset_tool_states()
 		_underlay.cancel_drag()
+		if _underlay.is_calibrating():
+			_underlay.cancel_calibration()
+			underlay_calibration_cancelled.emit()
+		_irc_hover = ""
 	if _drag.is_empty():
 		_emit_hint_now()
 	queue_redraw()
@@ -574,7 +740,11 @@ func _gui_input(event: InputEvent) -> void:
 		_mouse_screen = event.position
 		_mouse_in = true
 		_mouse_world_update(event.position)
-		if _pan_active:
+		if _underlay.is_calibrating():
+			_underlay.update_calibration_hover(screen_to_world(event.position))
+			queue_redraw()
+			accept_event()
+		elif _pan_active:
 			_view_center -= event.relative / _zoom
 			_user_view = true
 			queue_redraw()
@@ -629,7 +799,7 @@ func _handle_key(event: InputEventKey) -> void:
 			accept_event()
 			return
 	if key == KEY_ESCAPE:
-		var had_interaction := _drag.size() > 0 or _placement_type != "" or _underlay.is_dragging() or _any_tool_state()
+		var had_interaction := _drag.size() > 0 or _placement_type != "" or _underlay.is_dragging() or _underlay.is_calibrating() or _any_tool_state()
 		cancel_interaction()
 		if not had_interaction:
 			AppState.clear_selection()
@@ -647,6 +817,15 @@ func _handle_key(event: InputEventKey) -> void:
 
 func _on_left_press(local: Vector2) -> void:
 	grab_focus()
+	if _underlay.is_calibrating():
+		var world_c := screen_to_world(local)
+		var cres: Dictionary = _underlay.calibration_click(world_c)
+		_update_cursor()
+		_emit_hint_now()
+		queue_redraw()
+		if bool(cres.get("done", false)):
+			underlay_calibration_picked.emit(str(cres["id"]), cres["p1"], cres["p2"])
+		return
 	if _space_down:
 		_pan_active = true
 		_pan_button = MOUSE_BUTTON_LEFT
@@ -666,6 +845,14 @@ func _on_left_press(local: Vector2) -> void:
 		var active_tool = _active_tool()
 		if active_tool != null and bool(active_tool.on_left_press(local, world)):
 			_update_cursor()
+			_emit_hint_now()
+			queue_redraw()
+			return
+	if _irc_enabled:
+		var irc_hit := _irc_badge_at(local)
+		if irc_hit != "":
+			_irc_selected = irc_hit
+			irc_diagnostic_clicked.emit(irc_hit)
 			_emit_hint_now()
 			queue_redraw()
 			return
@@ -872,12 +1059,23 @@ func _on_left_release(local: Vector2) -> void:
 
 
 func _update_hover(local: Vector2) -> void:
-	if _tool != "select" or _placement_type != "" or not _drag.is_empty() or _pan_active:
+	var new_irc := ""
+	if _irc_enabled and _tool == "select" and _placement_type == "" and _drag.is_empty() and not _pan_active:
+		new_irc = _irc_badge_at(local)
+	if new_irc != _irc_hover:
+		_irc_hover = new_irc
+		_emit_hint_now()
+		queue_redraw()
+	if _underlay.is_calibrating():
+		_hover = {"kind": "", "id": ""}
+	elif _tool != "select" or _placement_type != "" or not _drag.is_empty() or _pan_active:
 		_hover = {"kind": "", "id": ""}
 		if _tool != "select" and _placement_type == "":
 			var active_tool = _active_tool()
 			if active_tool != null:
 				active_tool.on_mouse_move(local, screen_to_world(local))
+	elif _irc_hover != "":
+		_hover = {"kind": "", "id": ""}
 	else:
 		var hit := _hit_at(screen_to_world(local))
 		_hover = {"kind": str(hit.get("kind", "")), "id": str(hit.get("id", ""))}
@@ -887,7 +1085,11 @@ func _update_hover(local: Vector2) -> void:
 func _update_cursor() -> void:
 	if _pan_active or not _drag.is_empty() or _underlay.is_dragging():
 		mouse_default_cursor_shape = Control.CURSOR_DRAG
+	elif _underlay.is_calibrating():
+		mouse_default_cursor_shape = Control.CURSOR_CROSS
 	elif _space_down:
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	elif _irc_hover != "":
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	elif _placement_type != "":
 		mouse_default_cursor_shape = Control.CURSOR_CROSS
@@ -987,6 +1189,10 @@ func _draw() -> void:
 		"now_ms": Time.get_ticks_msec(),
 		"reduced_motion": bool(AppState.view.get("reducedMotion", false)),
 		"underlay": _underlay,
+		"irc_enabled": _irc_enabled,
+		"irc_diagnostics": _irc_diags,
+		"irc_selected": _irc_selected,
+		"irc_hover": _irc_hover,
 	}
 	_renderer.draw_all(self, ctx)
 	var active_tool = _active_tool()

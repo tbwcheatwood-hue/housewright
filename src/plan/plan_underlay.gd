@@ -28,6 +28,9 @@ const UIKit = preload("res://src/ui/uikit.gd")
 
 const GRID_STEP := 0.05
 const MISSING_COLOR := Color(0.47, 0.48, 0.43, 0.9)
+const IMPORT_DIR := "user://underlays"
+const SUPPORTED_EXTENSIONS := ["png", "jpg", "jpeg", "webp"]
+const DEFAULT_PLAN_WIDTH_M := 12.0
 
 var _cache: Dictionary = {}  # path -> {"texture": Texture2D or null, "failed": bool}
 var _font_medium: Font
@@ -37,6 +40,12 @@ var _drag_id := ""
 var _drag_start_world := Vector2.ZERO
 var _drag_orig_pos := Vector2.ZERO
 var _drag_offset := Vector2.ZERO
+
+# 2-point calibration state (Phase 2C): the underlay being calibrated and the plan points clicked
+# so far. The coordinator (HWPlanView) owns input; this module owns the state and the maths.
+var _calib_id := ""
+var _calib_points: Array[Vector2] = []
+var _calib_hover := Vector2.ZERO
 
 
 func _ensure_fonts() -> void:
@@ -330,3 +339,250 @@ func _draw_pill(canvas: CanvasItem, rect: Rect2, bg: Color, border: Color, bw: i
 	sb.corner_radius_bottom_right = radius
 	sb.anti_aliasing = true
 	canvas.draw_style_box(sb, rect)
+
+
+# ---------------------------------------------------------------------------
+# Import and 2-point calibration (Phase 2C)
+# ---------------------------------------------------------------------------
+
+static func _slug(text: String) -> String:
+	var out := ""
+	for i in text.length():
+		var ch := text.substr(i, 1).to_lower()
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "-" or ch == "_":
+			out += ch
+		elif ch == " " or ch == ".":
+			out += "-"
+	while out.contains("--"):
+		out = out.replace("--", "-")
+	return out.strip_edges().trim_prefix("-").trim_suffix("-")
+
+
+static func _abs_path(path: String) -> String:
+	if path.begins_with("res://") or path.begins_with("user://"):
+		return ProjectSettings.globalize_path(path)
+	return path
+
+
+static func import_image_file(src_path: String, dest_name: String = "") -> Dictionary:
+	## Copies a PNG / JPG / WebP reference image into user://underlays/ and reads its pixel size.
+	## Returns {ok, error, path ("user://underlays/<file>"), name, width, height, bytes}.
+	var out: Dictionary = {"ok": false, "error": "", "path": "", "name": "", "width": 0, "height": 0, "bytes": 0}
+	var src_abs := _abs_path(src_path.strip_edges())
+	if src_abs == "" or not FileAccess.file_exists(src_abs):
+		out["error"] = "Image file not found: %s" % src_path.get_file()
+		return out
+	var ext := src_abs.get_extension().to_lower()
+	if not SUPPORTED_EXTENSIONS.has(ext):
+		out["error"] = "Only PNG, JPG and WebP images can be used as a reference (got .%s)." % ext
+		return out
+	var img: Image = Image.load_from_file(src_abs)
+	if img == null or img.is_empty():
+		out["error"] = "The image could not be read: %s" % src_abs.get_file()
+		return out
+	var stem := _slug(dest_name if dest_name.strip_edges() != "" else src_abs.get_file().get_basename())
+	if stem == "":
+		stem = "reference"
+	var dir_abs := ProjectSettings.globalize_path(IMPORT_DIR)
+	DirAccess.make_dir_recursive_absolute(dir_abs)
+	var dest_abs := dir_abs.path_join("%s.%s" % [stem, ext])
+	var n := 2
+	while FileAccess.file_exists(dest_abs):
+		dest_abs = dir_abs.path_join("%s-%d.%s" % [stem, n, ext])
+		n += 1
+	var cerr: int = DirAccess.copy_absolute(src_abs, dest_abs)
+	if cerr != OK:
+		out["error"] = "Could not copy the image into the Housewright reference folder (error %d)." % cerr
+		return out
+	var file_name := dest_abs.get_file()
+	out["ok"] = true
+	out["path"] = "%s/%s" % [IMPORT_DIR, file_name]
+	out["name"] = file_name.get_basename().capitalize()
+	out["width"] = img.get_width()
+	out["height"] = img.get_height()
+	out["bytes"] = FileAccess.get_file_as_bytes(dest_abs).size()
+	return out
+
+
+static func initial_placement(width_px: int, height_px: int, project: Dictionary) -> Dictionary:
+	## Places a newly imported image centred on the building footprint, about 12 m wide on the plan.
+	var aspect: float = float(maxi(1, height_px)) / float(maxi(1, width_px))
+	var w_m := DEFAULT_PLAN_WIDTH_M
+	var h_m := w_m * aspect
+	if h_m > 24.0:
+		h_m = 24.0
+		w_m = h_m / aspect
+	var center: Vector2 = Geometry.exterior_bounds(project).get_center()
+	return {
+		"position": [snappedf(center.x - w_m * 0.5, 0.01), snappedf(center.y - h_m * 0.5, 0.01)],
+		"size": [snappedf(w_m, 0.01), snappedf(h_m, 0.01)],
+	}
+
+
+static func find_underlay(project: Dictionary, id: String) -> Dictionary:
+	for u in project.get("underlays", []):
+		if u is Dictionary and str((u as Dictionary).get("id", "")) == id:
+			return u
+	return {}
+
+
+static func calibration_args(project: Dictionary, id: String, world1: Vector2, world2: Vector2, real_distance_m: float) -> Dictionary:
+	## Computes the upsert_underlay arguments for a 2-point calibration.
+	## The clicked plan points stay fixed on the same image pixels: the image is scaled by
+	## k = real_distance_m / plan_distance about world1, so `size` grows by k, `position` moves to
+	## keep world1 over the same image pixel, `scale` accumulates the factor and `origin` records
+	## the image-space (metres from the top-left corner, unrotated) location of the first point.
+	## Returns {ok, error, args, scale_applied}.
+	var out: Dictionary = {"ok": false, "error": "", "args": {}, "scale_applied": 1.0}
+	var u: Dictionary = find_underlay(project, id)
+	if u.is_empty():
+		out["error"] = "Reference image “%s” was not found." % id
+		return out
+	var plan_d := world1.distance_to(world2)
+	if plan_d < 0.002:
+		out["error"] = "Pick two points that are further apart on the plan."
+		return out
+	if real_distance_m <= 0.0:
+		out["error"] = "Enter a real distance greater than zero."
+		return out
+	var k: float = real_distance_m / plan_d
+	if k < 0.001 or k > 1000.0:
+		out["error"] = "That distance would scale the reference by an unrealistic factor (x%.4f)." % k
+		return out
+	var pos_raw: Array = u.get("position", [0.0, 0.0])
+	var pos := Vector2(float(pos_raw[0]), float(pos_raw[1]))
+	var sz: Array = u.get("size", [1.0, 1.0])
+	var w_m: float = maxf(0.01, float(sz[0]))
+	var h_m: float = maxf(0.01, float(sz[1]))
+	var rot := float(u.get("rotation", 0.0))
+	var local1: Vector2 = (world1 - pos).rotated(-rot)
+	var new_pos: Vector2 = world1 - (local1 * k).rotated(rot)
+	var old_scale := float(u.get("scale", 1.0))
+	if old_scale <= 0.0:
+		old_scale = 1.0
+	out["ok"] = true
+	out["scale_applied"] = snappedf(k, 0.0001)
+	out["args"] = {
+		"id": id,
+		"position": [snappedf(new_pos.x, 0.0001), snappedf(new_pos.y, 0.0001)],
+		"size": [snappedf(w_m * k, 0.0001), snappedf(h_m * k, 0.0001)],
+		"calibrated": true,
+		"scale": snappedf(old_scale * k, 0.0001),
+		"origin": [snappedf(local1.x, 0.0001), snappedf(local1.y, 0.0001)],
+	}
+	return out
+
+
+func _active_level_underlay(project: Dictionary, id: String) -> Dictionary:
+	var active_id := str(Schema.active_level(project, AppState.ui).get("id", Schema.default_level_id()))
+	var items: Array = underlays_for_level(project, active_id)
+	for u in items:
+		if str((u as Dictionary).get("id", "")) == id:
+			return u
+	return {}
+
+
+func begin_calibration(project: Dictionary, id: String) -> bool:
+	## Starts 2-point calibration for an underlay on the active level. False when it is not there.
+	if _active_level_underlay(project, id).is_empty():
+		return false
+	_calib_id = id
+	_calib_points.clear()
+	_calib_hover = Vector2.ZERO
+	return true
+
+
+func is_calibrating() -> bool:
+	return _calib_id != ""
+
+
+func calibration_id() -> String:
+	return _calib_id
+
+
+func calibration_points() -> Array[Vector2]:
+	return _calib_points.duplicate()
+
+
+func update_calibration_hover(world: Vector2) -> void:
+	if _calib_id != "":
+		_calib_hover = world
+
+
+func calibration_click(world: Vector2) -> Dictionary:
+	## Registers one calibration click. After the second point the calibration ends and the
+	## result {done: true, id, p1, p2} is returned; otherwise {done: false, count}.
+	if _calib_id == "":
+		return {"done": false, "count": 0}
+	_calib_points.append(world)
+	_calib_hover = world
+	if _calib_points.size() >= 2:
+		var id := _calib_id
+		var p1: Vector2 = _calib_points[0]
+		var p2: Vector2 = _calib_points[1]
+		_calib_id = ""
+		_calib_points.clear()
+		_calib_hover = Vector2.ZERO
+		return {"done": true, "id": id, "p1": p1, "p2": p2}
+	return {"done": false, "count": _calib_points.size()}
+
+
+func cancel_calibration() -> void:
+	_calib_id = ""
+	_calib_points.clear()
+	_calib_hover = Vector2.ZERO
+
+
+func draw_calibration(canvas: CanvasItem, ctx: Dictionary) -> void:
+	## Overlay drawn on top of the plan while 2-point calibration is active: a dashed amber
+	## outline on the target underlay, the first marker, a live guide line, a crosshair at the
+	## pointer and the plan distance between the points.
+	if _calib_id == "" or _calib_points.is_empty():
+		return
+	var project: Dictionary = ctx.get("project", {})
+	if project.is_empty():
+		return
+	_ensure_fonts()
+	var zoom := float(ctx.get("zoom", 48.0))
+	var center: Vector2 = ctx.get("center", Vector2.ZERO)
+	var canvas_size: Vector2 = ctx.get("size", Vector2.ZERO)
+	var target: Dictionary = find_underlay(project, _calib_id)
+	if not target.is_empty():
+		var corners := corner_points(target)
+		var cpts: Array[Vector2] = []
+		for c in corners:
+			cpts.append((c - center) * zoom + canvas_size * 0.5)
+		for i in 4:
+			canvas.draw_dashed_line(cpts[i], cpts[(i + 1) % 4], Color(Schema.C_AMBER, 0.85), 2.0, 8.0, true, true)
+	var p1: Vector2 = _calib_points[0]
+	var s1: Vector2 = (p1 - center) * zoom + canvas_size * 0.5
+	_draw_calib_marker(canvas, s1, 1)
+	if _calib_hover == Vector2.ZERO:
+		return
+	var s2: Vector2 = (_calib_hover - center) * zoom + canvas_size * 0.5
+	canvas.draw_dashed_line(s1, s2, Schema.C_AMBER, 2.2, 9.0, true, true)
+	_draw_calib_cross(canvas, s2)
+	_draw_calib_marker(canvas, s2, 2)
+	var dist_m: float = p1.distance_to(_calib_hover)
+	var label := "%.2f m on plan" % dist_m
+	var tw: float = _font_bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	var mid := (s1 + s2) * 0.5 + Vector2(12.0, -14.0)
+	var pill := Rect2(mid.x - tw * 0.5 - 9.0, mid.y - 11.0, tw + 18.0, 22.0)
+	pill.position.x = clampf(pill.position.x, 8.0, maxf(8.0, canvas_size.x - pill.size.x - 8.0))
+	pill.position.y = clampf(pill.position.y, 8.0, maxf(8.0, canvas_size.y - pill.size.y - 8.0))
+	_draw_pill(canvas, pill, Color(Schema.C_FOREST, 0.94), Color(1, 1, 1, 0.14), 1, 11)
+	canvas.draw_string(_font_bold, Vector2(pill.position.x + 9.0, pill.position.y + 15.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Schema.C_CARD)
+
+
+func _draw_calib_marker(canvas: CanvasItem, at: Vector2, number: int) -> void:
+	canvas.draw_circle(at, 9.0, Color(1, 1, 1, 0.96))
+	canvas.draw_arc(at, 9.0, 0.0, TAU, 24, Schema.C_AMBER, 2.4, true)
+	canvas.draw_string(_font_bold, at + Vector2(-3.6, 4.0), str(number), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Schema.C_INK)
+
+
+func _draw_calib_cross(canvas: CanvasItem, at: Vector2) -> void:
+	var c := Color(Schema.C_FOREST, 0.9)
+	canvas.draw_line(at + Vector2(-13.0, 0.0), at + Vector2(-4.0, 0.0), c, 1.6, true)
+	canvas.draw_line(at + Vector2(4.0, 0.0), at + Vector2(13.0, 0.0), c, 1.6, true)
+	canvas.draw_line(at + Vector2(0.0, -13.0), at + Vector2(0.0, -4.0), c, 1.6, true)
+	canvas.draw_line(at + Vector2(0.0, 4.0), at + Vector2(0.0, 13.0), c, 1.6, true)
