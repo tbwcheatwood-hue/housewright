@@ -42,6 +42,7 @@ structural design, or a set of building instructions. See [Scope and limits](#sc
 - [Scope and limits](#scope-and-limits)
 - [What was verified](#what-was-verified)
 - [Credits and licences](#credits-and-licences)
+- [Licence](#licence)
 
 ---
 
@@ -536,3 +537,13 @@ Not verified:
 
 Full details: [CREDITS.md](CREDITS.md). The **Credits** dialog inside the app lists the same
 sources.
+
+---
+
+## Licence
+
+Housewright is released under the **MIT License**. The full text is in [LICENSE](LICENSE).
+Copyright (c) 2026 MothMan (tbwcheatwood-hue).
+
+Third-party components keep their own licences, listed in [CREDITS.md](CREDITS.md):
+Godot Engine 4.8 (MIT License), DM Serif Display (SIL OFL 1.1) and Lato (SIL OFL 1.1).

@@ -3,6 +3,15 @@
 Housewright is an original design-exploration app. No third-party 3D models, textures, floor plans,
 photographs or icon sets ship with it.
 
+## Housewright licence
+
+Housewright is released under the **MIT License**. The full text is in [LICENSE](LICENSE).
+Copyright (c) 2026 MothMan (tbwcheatwood-hue).
+
+The MIT License covers the Housewright application code, the Woodland Cabin project, the
+procedural materials and models, the icon, the documentation and the screenshots. The engine and
+the typefaces listed below keep their own licences.
+
 ## Application and content
 
 | Item | Source | Notes |
