@@ -1,0 +1,538 @@
+# Housewright
+
+**Draw it. Walk it. See how it goes together.**
+
+Housewright is a Linux-first desktop design studio for one small house: the **Woodland Cabin**.
+It is a single [Godot 4.8](https://godotengine.org) (Forward+ / Vulkan) application. One editable
+project is shown in three workspaces that stay in sync:
+
+- **Plan** — a drawing board where you edit walls, openings, rooms and furniture.
+- **Walkthrough** — orbit or walk inside the cabin with your own eyes, change the light, and take
+  clean photos.
+- **Build View** — play the construction sequence, switch layers on and off, slice the house with a
+  moving section plane, and watch a golden-hour cutaway reveal.
+
+Every change is ordinary project data. Nothing is baked into the scene. Move a wall in Plan and the
+3D model, the room areas, the Walkthrough and the Build View all follow.
+
+![Housewright Walkthrough: the Woodland Cabin approach at golden hour](docs/screenshots/03-walkthrough-approach.png)
+
+Housewright is an **education and design-exploration study**. It is not a permit drawing, a
+structural design, or a set of building instructions. See [Scope and limits](#scope-and-limits).
+
+---
+
+## Contents
+
+- [Highlights](#highlights)
+- [Screenshots](#screenshots)
+- [Requirements](#requirements)
+- [Run from the repository](#run-from-the-repository)
+- [Install for your user (Linux)](#install-for-your-user-linux)
+- [First-run tour](#first-run-tour)
+- [The three workspaces](#the-three-workspaces)
+- [Controls and shortcuts](#controls-and-shortcuts)
+- [Photo Mode](#photo-mode)
+- [Graphics, lighting and quality presets](#graphics-lighting-and-quality-presets)
+- [Projects and files on disk](#projects-and-files-on-disk)
+- [Performance](#performance)
+- [Tests](#tests)
+- [Scripts and tools](#scripts-and-tools)
+- [Project layout](#project-layout)
+- [Scope and limits](#scope-and-limits)
+- [What was verified](#what-was-verified)
+- [Credits and licences](#credits-and-licences)
+
+---
+
+## Highlights
+
+- **One source of truth.** `AppState.project` is a versioned JSON dictionary (`schemaVersion: 1`).
+  Plan, Walkthrough, Build View, room areas, collision and layer visibility are all derived from it.
+- **Editable Plan.** Select, drag, snap, type exact numbers in the inspector, measure distances,
+  toggle imperial or metric display, and compare the current state with the last saved version.
+  Invalid moves are previewed in amber with a plain-language reason and are not committed.
+- **Full undo and redo** for every committed edit.
+- **Furniture library.** Place furniture, plants and light fittings from the palette; rotate with
+  `R`; move or remove them at any time.
+- **Free camera and first-person walkthrough** with collision: doors pass, glass blocks, the deck
+  railings block except at the steps.
+- **Bookmarks and light.** Approach, Kitchen, Living Room and Deck camera bookmarks; Daylight,
+  Golden Hour and Night lighting. Light changes rendering only.
+- **Photo Mode** hides the whole interface and gives you exposure, field of view, focus distance,
+  aperture, depth of field and output size. A capture is saved only after the app checks the image
+  is clean and at the requested size.
+- **Illustrative construction sequence.** Build View steps through Site, Foundation, Framing,
+  Rough-ins, Finishes and Complete with play, pause, step, scrub and click-to-jump controls.
+- **Layer control and cutaway.** Seven layers (Site, Foundation, Framing, Services, Envelope,
+  Finishes, Furnishings) can be shown, ghosted, hidden or isolated. Turn the roof off, or enable
+  the section plane with a highlighted cut edge and a five-second "Watch the reveal" sweep.
+- **Procedural PBR graphics.** Every material is generated in code (cedar, standing-seam metal,
+  oak, plaster, concrete, glass, foliage and more). The sun, clouds in the forest, fog, light
+  shafts and night fixtures create the mood. No external texture or model files are needed.
+- **Thread-safe, local, plain files.** No account, no cloud, no telemetry. Projects are plain
+  `*.housewright.json` files and photos are PNG files on your disk.
+- **Tested and measured.** 258 headless checks, a real-app interaction check, 12 screenshots from
+  the running app and nine measured render benchmark runs. Numbers and limits are in
+  [Performance](#performance) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+---
+
+## Screenshots
+
+All screenshots come from the running app on a 1920x1080 display. They are regenerated with
+`DISPLAY=:0 scripts/capture_shots.sh`.
+
+| | |
+| --- | --- |
+| ![Plan workspace](docs/screenshots/01-plan.png) **Plan** — oatmeal drawing board on the left, live 3D companion view on the right. | ![Invalid move preview](docs/screenshots/02-plan-edit-validation.png) **Invalid move preview** — the drop is shown in amber and the reason is explained before anything is committed. |
+| ![Walkthrough approach](docs/screenshots/03-walkthrough-approach.png) **Walkthrough: Approach** — cedar, dark standing-seam gable roof, broad deck and the path in. | ![Walkthrough kitchen](docs/screenshots/04-walkthrough-kitchen.png) **Walkthrough: Kitchen** — the sight line past the island and dining table to the living room and deck. |
+| ![Night deck](docs/screenshots/05-walkthrough-night-deck.png) **Night on the deck** — interior and deck fixtures take over from the sun. | ![Photo Mode](docs/screenshots/06-walkthrough-photo-mode.png) **Photo Mode** — the interface stays visible while you frame; capture hides it. |
+| ![Build View complete](docs/screenshots/07-build-complete.png) **Build View: Complete** — the finished cabin with layer controls, timeline and notes. | ![Build View framing section](docs/screenshots/08-build-framing-section.png) **Build View: framing with section plane** — the roof is off and the house is sliced open. |
+| ![Cutaway reveal](docs/screenshots/09-build-cutaway-reveal.png) **Cutaway reveal** — fixed deck camera at golden hour while the section plane sweeps west. | ![First-run tour](docs/screenshots/12-first-run-tour.png) **First-run tour** — seven short steps guide you through the app. |
+| ![Deck photo](docs/screenshots/10-photo-deck-golden-1920x1080.png) **Photo Mode export: deck at golden hour**, 1920x1080. | ![Kitchen photo](docs/screenshots/11-photo-kitchen-golden-1920x1080.png) **Photo Mode export: kitchen**, 1920x1080 with depth of field. |
+
+---
+
+## Requirements
+
+- **Godot 4.8 stable** (standard or mono build). Developed and tested with
+  `4.8.stable.mono.official` from `/snap/bin/godot-4` on Linux.
+- A **Vulkan** capable GPU. Forward+ is the only renderer used. Developed and tested on an NVIDIA
+  GeForce RTX 5060 Ti with Vulkan 1.4.357.
+- Linux for the bash launcher and install scripts (`bash`, `rsync`). The Godot project itself is
+  not tied to a Linux-only API and should open in Godot 4.8 on other systems, but only Linux was
+  tested.
+- A display for the app, screenshots and the benchmark. Tests run headless.
+
+No other libraries, add-ons or download steps are needed. The repository does not include a Godot
+binary and does not include an exported binary.
+
+---
+
+## Run from the repository
+
+```bash
+# Start the app with the launcher (uses /snap/bin/godot-4, godot4 or godot)
+scripts/housewright
+
+# Skip the first-run tour for this session
+scripts/housewright -- --skip-tour
+
+# Force the tour again
+scripts/housewright -- --tour
+
+# Or call Godot directly
+godot --path .
+```
+
+The launcher uses `HOUSEWRIGHT_GODOT` if it is set (for example
+`HOUSEWRIGHT_GODOT=/opt/godot/godot`), otherwise `/snap/bin/godot-4`, `godot4` or `godot`.
+
+On first start from a clean checkout Godot builds its import cache. If you run tests or scripts
+headless before the app has ever run, build the cache first:
+
+```bash
+godot --headless --path . --import
+```
+
+The repo also contains `packaging/linux/housewright.desktop`, a desktop-entry template that starts
+this checkout. The next section describes the fuller per-user install.
+
+---
+
+## Install for your user (Linux)
+
+```bash
+packaging/linux/install.sh
+```
+
+The script needs no root rights and installs:
+
+| What | Where |
+| --- | --- |
+| App files (copy of this repository without `.git` and docs/perf logs) | `~/Applications/Housewright` |
+| Command | `~/.local/bin/housewright` |
+| Applications-menu entry | `~/.local/share/applications/housewright.desktop` |
+| Icon | `~/.local/share/icons/hicolor/scalable/apps/housewright.svg` |
+| Desktop icon | `~/Desktop/housewright.desktop` |
+
+After installing, start Housewright from the desktop icon, the applications menu, or the command
+`housewright`. To remove the install, delete those five paths. Your projects and photos in the
+Housewright user data folder (see [Projects and files on disk](#projects-and-files-on-disk)) are
+not touched.
+
+Notes:
+
+- The app folder is `~/Applications/Housewright` and **not** under `~/.local/share`. The Godot
+  snap cannot read hidden folders in your home directory, so the app must live outside them. The
+  small command wrapper in `~/.local/bin` is a plain shell script and can be hidden.
+- Set `HOUSEWRIGHT_APP_DIR` to install the app somewhere else, for example
+  `HOUSEWRIGHT_APP_DIR=$HOME/Tools/Housewright packaging/linux/install.sh`.
+- Re-running the script updates the installed copy in place.
+
+---
+
+## First-run tour
+
+When no tour has been completed yet, Housewright opens a seven-step card sequence that lasts about
+a minute and a quarter. It auto-advances, and you can step with Back / Next, the left and right
+arrow keys, Enter for Next, or Esc to leave the tour.
+
+1. **One cabin, three views** — Plan, Walkthrough and Build View show the same editable project.
+2. **Move the partition** — the bedroom partition slides 0.35 m south; its doors travel with it,
+   room areas update, and the 3D view previews the move live.
+3. **Step into the kitchen** — the kitchen bookmark, orbit and walk controls, and the light
+   presets.
+4. **Open the construction view** — Build View, a section plane and a ghosted envelope.
+5. **Rewind the build** — scrub the timeline back to Framing and forward again.
+6. **Save and reopen** — the app saves the changed project to `user://projects/tour-woodland-cabin.housewright.json`,
+   reopens it, and shows the partition and areas survived the round trip.
+7. **Golden hour cutaway** — the camera fixes on the deck while the section plane sweeps across
+   the cabin, then stays pinned so you can keep exploring.
+
+Replay the tour from **Menu → Replay Tour**. `-- --tour` forces it on start and `-- --skip-tour`
+skips it for that session.
+
+---
+
+## The three workspaces
+
+### Plan
+
+- A drawing board on an oatmeal-paper background with a live 3D companion view beside it.
+- Click to select a wall, opening, room label or piece of furniture. The same object highlights in
+  the 3D view and the other way round.
+- Drag a wall, opening or furnishing to move it. Walls snap, and openings stay attached to their
+  wall. While you drag, the room areas update as a preview.
+- An invalid drop (for example a partition that would remove the bath's enclosed floor area) shows
+  in amber with the reason and is rejected. The project stays unchanged.
+- The inspector accepts exact values for the selected object, so you can type sizes and positions.
+- **Measure** shows distances; **Fit** reframes the board; **Compare** overlays the current project
+  with the last saved version.
+- **Display units** switch between imperial and metric. Values are only converted for display;
+  stored geometry stays in metres.
+- Room areas are derived from the walls every time the plan changes. They are never stored as
+  truth.
+- **Furniture library** adds furniture, plants and light fittings. New items can be dragged,
+  rotated with `R`, edited or removed.
+- Pan with the middle mouse button or Space-drag, zoom with the scroll wheel.
+- **Undo / Redo** in the top bar (or `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`) cover every edit.
+
+### Walkthrough
+
+- **Orbit:** drag to orbit, right-drag to pan, scroll to zoom. Click any wall, opening or
+  furniture piece to select it.
+- **First person:** walk with `W` `A` `S` `D` or the arrow keys, hold `Shift` to hurry, and look
+  with the mouse. Collision lets you pass through doors, onto the deck and down the steps; glass
+  sliders, windows and deck railings block you.
+- **Bookmarks:** Approach, Kitchen, Living Room and Deck.
+- **Lighting:** Daylight, Golden Hour or Night. Lighting never changes geometry or measurements.
+- **Walk speed** slider and the effects switches are on the right panel.
+- **Photo Mode:** `H` or the button.
+
+### Build View
+
+- **Timeline:** Site, Foundation, Framing, Rough-ins, Finishes, Complete. Play and pause with the
+  buttons or `Space`, step frame by frame, scrub the bar, or click a stage stop to jump.
+  - **Tour** mode blends layers smoothly between stages.
+  - **Inspection** mode snaps to the stage stops for a clean look at each stage.
+- **Layers:** Site, Foundation, Framing, Services, Envelope, Finishes, Furnishings. Each layer can
+  be **Show**, **Ghost** (a cool dithered overlay that still reads against solid layers), **Hide**
+  or **Iso** (isolate: every other layer is hidden). Click **Iso** again to leave isolation.
+- **Roof off** hides the roof and ceilings in 3D only. The plan and the project do not change.
+- **Section plane:** enable it and drag its position, choose the X or Z axis, and pin it. Finished
+  rooms and the illustrative frame stay readable on opposite sides of the cut, and the clipped
+  edge is highlighted. A **section** only changes what the renderer draws.
+- **Watch the reveal** runs a five-second fixed-camera sweep at Golden Hour, then pins the section
+  so you can keep exploring.
+- **Notes and legend** explain the current stage or the isolated layer and list the layer colours
+  with the disclaimer that framing, foundation and service routes are illustrative.
+
+---
+
+## Controls and shortcuts
+
+| Action | Control |
+| --- | --- |
+| Switch workspace | Plan / Walkthrough / Build View tabs in the top bar |
+| Undo | `Ctrl+Z` or the Undo button |
+| Redo | `Ctrl+Shift+Z`, `Ctrl+Y` or the Redo button |
+| Save | `Ctrl+S` or **Menu → Save** |
+| Save As / Open | **Menu → Save As…**, **Menu → Open…** |
+| Open the demo cabin | **Menu → Open Demo Cabin** |
+| Replay the tour | **Menu → Replay Tour** |
+| Help and controls | `F1` or **Menu → Help & Controls** |
+| Credits | **Menu → Credits** |
+| Reduce Motion | **Menu → Reduce Motion** |
+| Quit | **Menu → Quit** |
+| Graphics quality | **Quality** button in the top bar |
+| Plan: pan / zoom | Middle-drag or Space-drag / scroll wheel |
+| Plan: rotate new or selected furnishing | `R` |
+| Walkthrough: orbit / pan / zoom | Drag / right-drag / scroll wheel |
+| Walkthrough: first-person walk | `W` `A` `S` `D` or arrow keys, `Shift` to hurry |
+| Walkthrough: Photo Mode | `H` or the Photo Mode button; `Esc` leaves it |
+| Build View: play / pause | `Space` or the play button |
+| Tour card: Back / Next / leave | Left arrow / Right arrow or Enter / `Esc` |
+| Close dialogs and menus | `Esc` |
+
+---
+
+## Photo Mode
+
+Press `H` in Walkthrough (or click **Photo Mode**). The top bar, left panel and 3D overlays are
+hidden so only the render remains.
+
+- Frame the shot with drag, right-drag pan and scroll zoom.
+- **Exposure** from −2.0 to +2.0 EV.
+- **Field of view** slider.
+- **Depth of field** switch, **Focus distance** from 0.6 m to 20 m, **Aperture** from f/1.4 to
+  f/16.
+- **Resolution:** 1920x1080, 2560x1440 or 3840x2160.
+- **Capture PNG** renders the frame, saves it and checks the saved image (size, no interface) before
+  reporting success. The file is written to the Housewright exports folder as
+  `housewright-photo-<date>-<time>-<width>x<height>.png`.
+
+The two clean exports in [Screenshots](#screenshots) were produced by this capture path on the
+1920x1080 display and reported as verified 1920x1080 PNGs.
+
+---
+
+## Graphics, lighting and quality presets
+
+- **Renderer:** Godot Forward+ on Vulkan. No other renderer is used.
+- **Materials:** procedural PBR materials built in code: cedar siding and trim, dark standing-seam
+  roof, charcoal window frames and glass, oak floors, plaster, tile, concrete, stone and foliage.
+  All materials share one shader with per-instance clip, ghost, fade and selection support. Glass
+  uses its own transparent shader.
+- **Light:** a directional sun with soft shadows (4096 shadow map), a tuned per-lighting profile for
+  Daylight, Golden Hour and Night, interior and deck fixtures at night, and a forest-site
+  environment with instanced trees (132 in the demo project), terrain, path, rocks and
+  undergrowth. Wind sway and other motion stop when Reduce Motion is on or the preset is Edit.
+- **Effects switches:** Shadows, Ambient occlusion, Bloom, Fog, Light shafts and Reflections. Depth
+  of field is controlled in Photo Mode.
+- **Quality presets** (top bar). They change rendering only and never change geometry or
+  measurements:
+
+  | Preset | Label | MSAA |
+  | --- | --- | --- |
+  | Edit | Responsive editing | off |
+  | Showcase | Full atmosphere | 2x |
+  | Capture | Slow, highest quality | 4x |
+
+  FXAA and debanding are on in all presets.
+
+---
+
+## Projects and files on disk
+
+- **Save** (`Ctrl+S`) writes the current project. A project that has never been saved goes to the
+  Housewright projects folder as `user://projects/woodland-cabin.housewright.json`. **Save As…**
+  lets you pick any writable location; saving inside the app's own `res://` folder is refused.
+- **Open…** loads any `*.housewright.json` file. Loading runs the schema migration path and keeps a
+  backup of the older file when a migration happens.
+- Saving is atomic (write, then replace), so a failed write does not destroy the previous file.
+- **Missing assets or materials** are reported with a message and drawn as a safe striped
+  placeholder in 3D. The project is never silently changed.
+- **The demo project** is also stored in the repository as
+  `projects/woodland-cabin.housewright.json` (schema 1, 7 walls, 14 openings, 48 furniture items).
+  Regenerate it with `scripts/export_demo.gd`.
+- **Photo exports** go to `user://exports/`.
+
+Where is `user://` on this machine?
+
+| Install type | User data folder |
+| --- | --- |
+| Godot snap (this machine) | `~/snap/godot-4/54/.local/share/godot/app_userdata/Housewright/` |
+| Regular Godot install | `~/.local/share/godot/app_userdata/Housewright/` |
+
+The folder holds `projects/`, `exports/`, `settings.cfg` (remembers that the tour is done) and
+Godot's own logs. The exact snap revision number (`54` here) can differ after a snap refresh.
+
+Project JSON stores vectors as plain arrays (`[x, z]` or `[x, y, z]`). Coordinates are metres:
++X east, +Y up, +Z south (towards the deck). The main fields are `walls`, `openings`, `rooms`,
+`furniture`, `decks`, `roofs`, `cameras` and `displayUnits`. The full contract is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+---
+
+## Performance
+
+Measured with the real Forward+ renderer on this machine (NVIDIA GeForce RTX 5060 Ti 16 GB, AMD
+Ryzen 7 9800X3D, Vulkan 1.4.357, Godot 4.8-stable, Linux). The benchmark uses the real scene view
+with the demo project, six fixed camera poses, VSync off, and a render target forced to the exact
+size. 2560x1440 and 3840x2160 render offscreen into a larger viewport than the 1920x1080 desktop.
+
+| Preset | Size | MSAA | Avg FPS | Frame avg | p50 | p95 | p99 | VRAM |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Edit | 1920x1080 | off | 335.95 | 2.98 ms | 2.92 ms | 4.40 ms | 4.59 ms | 694 MB |
+| Edit | 2560x1440 | off | 224.39 | 4.46 ms | 4.44 ms | 6.90 ms | 7.04 ms | 759 MB |
+| Edit | 3840x2160 | off | 125.32 | 7.98 ms | 8.62 ms | 13.77 ms | 15.30 ms | 942 MB |
+| Showcase | 1920x1080 | 2x | 274.68 | 3.64 ms | 3.72 ms | 4.84 ms | 5.01 ms | 830 MB |
+| Showcase | 2560x1440 | 2x | 183.49 | 5.45 ms | 5.66 ms | 7.59 ms | 7.72 ms | 985 MB |
+| Showcase | 3840x2160 | 2x | 50.34 | 19.87 ms | 10.96 ms | 34.22 ms | 43.57 ms | 1416 MB |
+| Capture | 1920x1080 | 4x | 260.17 | 3.84 ms | 3.94 ms | 5.09 ms | 5.27 ms | 894 MB |
+| Capture | 2560x1440 | 4x | 172.63 | 5.79 ms | 6.07 ms | 8.03 ms | 8.32 ms | 1102 MB |
+| Capture | 3840x2160 | 4x | 96.04 | 10.41 ms | 11.65 ms | 16.05 ms | 16.58 ms | 1687 MB |
+
+Read these numbers with care:
+
+- They are frame rates **with VSync off**, so they show renderer headroom, not what you see on a
+  60 Hz screen.
+- The 1440p and 4K runs render **offscreen larger than the window** on a 1080p desktop. Native 4K
+  output also pays for desktop compositing, so on-screen 4K FPS can be lower.
+- **One run per preset and size**, GPU clocks not locked, timings include the cuts between the six
+  poses. Runs vary. Showcase at 4K in that run had p50 = 10.96 ms but p95 = 34.22 ms.
+- VRAM is the figure Godot reports for its own resources, not total board memory.
+- Only this GPU, driver, desktop and demo project were measured.
+
+Method, per-pose detail, raw JSON and the full list of limits:
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md). Raw results: `docs/perf/*.json` and run logs in
+`docs/perf/logs/`.
+
+---
+
+## Tests
+
+```bash
+scripts/smoke_test.sh
+```
+
+This refreshes the Godot import cache and runs the headless suite. The suite uses only pure,
+synchronous checks:
+
+| File | Covers |
+| --- | --- |
+| `tests/test_geometry.gd` | Demo cabin validity, wall/opening/furniture edits, room areas, unit formatting and parsing, invalid-move rules |
+| `tests/test_layers.gd` | Stage stops, layer visibility and isolation, stage-to-layer blending, section and reveal rules, notes and disclaimer |
+| `tests/test_walkthrough.gd` | Collision world, walking through doors, blocking glass and railings, deck steps, floor heights, bookmark and light data |
+| `tests/test_project_io.gd` | Save and load round trip, atomic write, schema migration and backup, rejecting saves into `res://`, missing-asset detection |
+| `tests/test_cabin_builder.gd` | Layer and roof tagging in the demo project, preview mode, missing-asset placeholders that do not change the project |
+
+Expected summary line: `== 258 tests, 0 failed, 5 files ==`.
+
+Rendering, interaction and Photo Mode are covered separately by the real-app capture and profile
+scripts (below), not by the headless suite.
+
+---
+
+## Scripts and tools
+
+| Script | What it does |
+| --- | --- |
+| `scripts/housewright` | Launcher: finds Godot 4.8 and opens the project in this checkout. Extra arguments after `--` go to the app (`--skip-tour`, `--tour`). |
+| `scripts/smoke_test.sh` | Refresh imports and run the headless test suite. |
+| `scripts/export_demo.gd` | Writes the built-in cabin to `projects/woodland-cabin.housewright.json` and checks that it parses back. Run with `godot --headless --path . -s res://scripts/export_demo.gd`. |
+| `scripts/capture_shots.sh` + `capture_shots.gd` | Drives the real app fullscreen and writes the 12 PNGs in `docs/screenshots/` (expected on a 1920x1080 display). Needs a display: `DISPLAY=:0 scripts/capture_shots.sh`. |
+| `scripts/profile.sh` + `profile.gd` | Runs the render benchmark for all three presets at 1080p, 1440p and 4K and writes the JSON reports in `docs/perf/`. Needs a display and takes about 2–3 minutes: `DISPLAY=:0 scripts/profile.sh`. |
+| `packaging/linux/install.sh` | Installs the app, command, menu entry, icon and desktop icon for the current user. |
+| `packaging/linux/housewright.desktop` | Desktop entry template that starts this checkout. |
+
+---
+
+## Project layout
+
+```
+housewright/
+├── project.godot              Godot 4.8 project: Forward+, main scene, AppState autoload, shader globals
+├── src/
+│   ├── core/                  schema, assets, demo cabin, geometry, layers, project IO, store (AppState)
+│   ├── plan/                  plan drawing board
+│   ├── scene/                 scene view, cabin builder, environment, materials, mesh kit
+│   ├── art/                   furniture models
+│   ├── walkthrough/           first-person collision
+│   └── ui/                    main, top bar, plan workspace, walkthrough panel, build panel, UI kit
+├── assets/
+│   ├── fonts/                 DM Serif Display and Lato with their licence files
+│   └── icons/                 app icon
+├── projects/                  exported demo project (woodland-cabin.housewright.json)
+├── tests/                     headless test runner and five test files
+├── scripts/                   launcher, tests, demo export, screenshots, benchmark
+├── packaging/linux/           install script and desktop-entry template
+└── docs/
+    ├── ARCHITECTURE.md        module contracts, state shape, API, visual language
+    ├── PERFORMANCE.md         benchmark method, results, limits
+    ├── perf/                  nine benchmark JSON reports + run logs
+    └── screenshots/           12 screenshots from the running app
+```
+
+---
+
+## Scope and limits
+
+- **Education and design exploration only.** Housewright is not a permit drawing, a structural
+  design, a code-compliance check, an energy or cost model, or a set of building instructions.
+- **Illustrative construction.** Framing, foundation and service routes are simplified teaching
+  geometry, not engineered sizes or layouts, and not a construction schedule. The app says so in
+  the layer notes, the legend and the Help dialog.
+- **One cabin, one storey, one gable roof.** The demo project is an original two-bedroom,
+  one-bathroom single-storey cedar cabin with an open kitchen and living room and a broad deck.
+  Room areas and floor cells are derived from the walls and room seeds.
+- **Roof, section and layers are view state.** Roof-off, ghosting, hiding, isolating and the
+  section plane change what is drawn. They do not edit the project.
+- **Missing assets** are never invented: an asset that cannot be built is reported and drawn as a
+  placeholder, and the project stays unchanged.
+- **No cloud, no accounts, no telemetry.** Nothing leaves the machine.
+- **No exported binary is included.** Housewright runs from the Godot project through the launcher
+  or the per-user install. Export templates were not installed on the build machine, so no
+  standalone executable was produced or tested.
+- **Linux-first.** The launcher, install script and desktop entry are Linux bash/desktop files. The
+  project might run on Windows or macOS with Godot 4.8, but that was not tested.
+
+---
+
+## What was verified
+
+On the build machine (Linux, Godot 4.8.stable.mono, Vulkan on RTX 5060 Ti, 1920x1080 display), in
+the running app and with the scripts in this repository:
+
+- **Tests:** the headless suite passes with `258 tests, 0 failed, 5 files`.
+- **Real-app interaction** (driven in-process against the running app, no mocks):
+  - Dragging the bedroom partition 0.35 m south committed the move and marked the project dirty;
+    dragging it north was rejected with an explanation toast and the wall did not move.
+  - `Ctrl+Z` and `Ctrl+Shift+Z` restored and re-applied the move.
+  - Save, Compare against the saved version, and Open all worked through the real top bar
+    handlers and file dialogs.
+  - Measure worked; placing a plant from the furniture library changed the furniture count from
+    48 to 49 and undo returned it to 48.
+  - Walkthrough bookmarks (Approach, Deck) and Night lighting switched correctly.
+  - Build View overview, framing isolation, Foundation stage and the reveal button ended with the
+    pinned section at x = −1.2 and the timeline stopped.
+  - The full first-run tour ran to the end and finished in Build View.
+  - The run finished with no script errors or engine errors in the log.
+- **Photo Mode:** the 1920x1080 exports in `docs/screenshots/` (10 and 11) were verified by the
+  capture path as clean 1920x1080 PNGs and were reviewed by eye.
+- **Screenshots:** all 12 files in `docs/screenshots/` are 1920x1080 captures from the running app
+  and were reviewed by eye.
+- **Demo project:** `projects/woodland-cabin.housewright.json` was exported, validated and parsed
+  back (schema 1, 7 walls, 14 openings, 48 furniture items).
+- **Benchmark:** nine real renderer runs (three presets × three sizes); results in
+  [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- **Local install:** `packaging/linux/install.sh` was run on this machine and the installed copy
+  was started from the installed command.
+
+Not verified:
+
+- A second machine, another GPU vendor, Wayland, another desktop size (for example a native 4K
+  display), another Godot build (non-snap, non-mono) or another OS.
+- A fresh `git clone` on a machine other than this one, and a run with Godot's import cache missing
+  followed by the full app start (the installed copy does build its own import cache).
+- Repeated benchmark runs for statistics; only one run per preset and size is recorded.
+- Windows, macOS and an exported standalone binary.
+- Full keyboard-only or screen-reader accessibility. F1, Tab focus and Esc behave normally, but no
+  formal accessibility audit was done.
+- Large user projects beyond the built-in cabin.
+
+---
+
+## Credits and licences
+
+- **Design, code, shaders, materials, 3D models, the Woodland Cabin project, icon, text and
+  screenshots:** original work made for Housewright.
+- **Engine:** Godot Engine 4.8, MIT licence — https://godotengine.org/license
+- **Typefaces:** DM Serif Display (Colophon Foundry for Google Fonts, SIL OFL 1.1) and Lato
+  (Łukasz Dziedzic, SIL OFL 1.1). Licence texts sit next to the font files in `assets/fonts/`.
+- No third-party models, textures, plans or photographs are included.
+
+Full details: [CREDITS.md](CREDITS.md). The **Credits** dialog inside the app lists the same
+sources.

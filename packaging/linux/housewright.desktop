@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Housewright
+GenericName=Cabin design studio
+Comment=Draw it. Walk it. See how it goes together.
+Exec=/home/monolith/JAWBS/housewright/scripts/housewright %F
+Icon=/home/monolith/JAWBS/housewright/assets/icons/housewright.svg
+Terminal=false
+Categories=Graphics;
+Keywords=cabin;architecture;floorplan;3d;design;
+StartupNotify=true
+StartupWMClass=Housewright

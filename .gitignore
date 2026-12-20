@@ -1,0 +1,9 @@
+# Godot import cache and local editor state
+.godot/
+*.translation
+*.tmp
+
+# Local OS / editor noise
+.DS_Store
+.idea/
+.vscode/

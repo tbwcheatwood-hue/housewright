@@ -1,0 +1,130 @@
+{
+  "adapter": "NVIDIA GeForce RTX 5060 Ti",
+  "app": "Housewright",
+  "app_version": "0.1.0",
+  "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+  "cpu_threads": 16,
+  "desktop_size": [
+    1920,
+    1080
+  ],
+  "draw_calls_last_pose": 390,
+  "driver": "Vulkan",
+  "fps_avg": 274.68,
+  "frame_ms_avg": 3.641,
+  "frame_ms_max": 8.706,
+  "frame_ms_p50": 3.717,
+  "frame_ms_p95": 4.839,
+  "frame_ms_p99": 5.014,
+  "frames_measured": 2160,
+  "godot_version": "4.8-stable (official)",
+  "graphics_api": "1.4.357",
+  "hold_seconds_per_pose": 1.8,
+  "lighting": "golden",
+  "memory_mb": 30620,
+  "mesh_count": 1209,
+  "method": "forward_plus",
+  "missing_parts": [],
+  "msaa": "2x",
+  "notes": "Fixed six-pose sequence (approach, kitchen, living, deck, cutaway, framing overview) with instant cuts, per-pose settle then measurement. Vsync disabled; timers are wall-clock frame deltas of the live Forward+ renderer. Values vary run to run.",
+  "ok": true,
+  "os": "Linux 26",
+  "pose_reports": [
+    {
+      "draw_calls": 2565,
+      "fps_avg": 291.98,
+      "frame_ms_avg": 3.425,
+      "frame_ms_p50": 3.414,
+      "frame_ms_p95": 3.731,
+      "frame_ms_p99": 3.97,
+      "frames": 360,
+      "pose": "approach",
+      "primitives": 266791,
+      "workspace": "walkthrough"
+    },
+    {
+      "draw_calls": 3142,
+      "fps_avg": 215.28,
+      "frame_ms_avg": 4.645,
+      "frame_ms_p50": 4.637,
+      "frame_ms_p95": 4.835,
+      "frame_ms_p99": 4.903,
+      "frames": 360,
+      "pose": "kitchen",
+      "primitives": 292335,
+      "workspace": "walkthrough"
+    },
+    {
+      "draw_calls": 2898,
+      "fps_avg": 211.08,
+      "frame_ms_avg": 4.738,
+      "frame_ms_p50": 4.716,
+      "frame_ms_p95": 4.997,
+      "frame_ms_p99": 5.207,
+      "frames": 360,
+      "pose": "living",
+      "primitives": 283945,
+      "workspace": "walkthrough"
+    },
+    {
+      "draw_calls": 2847,
+      "fps_avg": 266.14,
+      "frame_ms_avg": 3.757,
+      "frame_ms_p50": 3.751,
+      "frame_ms_p95": 4.003,
+      "frame_ms_p99": 4.128,
+      "frames": 360,
+      "pose": "deck",
+      "primitives": 276847,
+      "workspace": "walkthrough"
+    },
+    {
+      "draw_calls": 2895,
+      "fps_avg": 272.22,
+      "frame_ms_avg": 3.673,
+      "frame_ms_p50": 3.673,
+      "frame_ms_p95": 3.897,
+      "frame_ms_p99": 3.955,
+      "frames": 360,
+      "pose": "cutaway",
+      "primitives": 279591,
+      "workspace": "build"
+    },
+    {
+      "draw_calls": 390,
+      "fps_avg": 622.86,
+      "frame_ms_avg": 1.605,
+      "frame_ms_p50": 1.588,
+      "frame_ms_p95": 1.775,
+      "frame_ms_p99": 1.84,
+      "frames": 360,
+      "pose": "build_overview_framing",
+      "primitives": 7322,
+      "workspace": "build"
+    }
+  ],
+  "poses": 6,
+  "preset": "showcase",
+  "primitives_last_pose": 7322,
+  "rendered_offscreen_larger_than_window": true,
+  "renderer": "Vulkan forward_plus · NVIDIA GeForce RTX 5060 Ti",
+  "requested_render_size": [
+    1920,
+    1080
+  ],
+  "settle_seconds_per_pose": 0.9,
+  "timestamp": "2026-12-20T04:39:26",
+  "tree_count": 132,
+  "unix_time": 1797759566,
+  "vendor": "NVIDIA",
+  "viewport": [
+    1920,
+    1080
+  ],
+  "vram_mb": 829.7,
+  "vsync": "disabled for this process",
+  "window_size": [
+    640,
+    400
+  ]
+}
