@@ -6,7 +6,7 @@ class_name HWStructureBuilder
 ##
 ## The node tree is split into independent subtrees per level and subsystem:
 ##   HouseRoot/foundation
-##   HouseRoot/level_<id>/walls | openings | floors | framing | roof | deck | services | furnishings
+##   HouseRoot/level_<id>/walls | openings | floors | framing | stairs | roof | deck | services | furnishings
 ## `update(project, opts)` compares deterministic fingerprints of each subtree's inputs and only
 ## rebuilds the subtrees that changed (dirty-flag incremental rebuild). Untouched roofs,
 ## foundations, decks, framing and furnishings are reused as-is.
@@ -25,6 +25,7 @@ const FoundationBuilder = preload("res://src/scene/builders/foundation_builder.g
 const DeckBuilder = preload("res://src/scene/builders/deck_builder.gd")
 const FramingBuilder = preload("res://src/scene/builders/framing_builder.gd")
 const RoofBuilder = preload("res://src/scene/builders/roof_builder.gd")
+const StairBuilder = preload("res://src/scene/builders/stair_builder.gd")
 const MEPBuilder = preload("res://src/scene/builders/mep_builder.gd")
 
 const LYR_FOUNDATION := "foundation"
@@ -32,7 +33,7 @@ const LYR_FRAMING := "framing"
 const LYR_ENVELOPE := "envelope"
 const LYR_FINISHES := "finishes"
 const LYR_FURNISHINGS := "furnishings"
-const LEVEL_KINDS := ["walls", "openings", "floors", "framing", "roof", "deck", "services", "furnishings"]
+const LEVEL_KINDS := ["walls", "openings", "floors", "framing", "stairs", "roof", "deck", "services", "furnishings"]
 
 var _parent: Node3D = null
 var _root: Node3D = null
@@ -183,6 +184,8 @@ func _run_subsystem(key: String) -> Dictionary:
 			return _build_floors(node, _project, lid, level)
 		"framing":
 			return FramingBuilder.build(node, _project, lid, level, _opts)
+		"stairs":
+			return StairBuilder.build(node, _project, lid, level, _opts)
 		"roof":
 			return RoofBuilder.build(node, _project, lid, level, _opts)
 		"deck":
@@ -208,9 +211,9 @@ func _assemble(rebuilt: Array) -> Dictionary:
 	var all_meshes: Array = []
 	_collect(_root, pickables, all_meshes)
 	var missing: Array = []
-	# Same global message as the v1 builder: reported once when no supported gable roof exists.
+	# Reported once when the project has no supported roof definition at all.
 	if RoofBuilder.first_gable_roof(_project).is_empty():
-		missing.append("Roof: no gable roof is defined for this layout.")
+		missing.append("Roof: no roof is defined for this layout.")
 	var keys: Array = _subtrees.keys()
 	keys.sort()
 	var members: Array = []
@@ -219,9 +222,14 @@ func _assemble(rebuilt: Array) -> Dictionary:
 		missing.append_array(st.get("missing", []))
 		members.append_array(st.get("members", []))
 	var ext: Rect2 = Geometry.exterior_bounds(_project)
+	# Legacy (v1) camera box merged with the real geometry box, so basements, upper storeys
+	# and stairs are always inside the bounds while the demo keeps its familiar box.
 	var bounds := AABB(
 		Vector3(ext.position.x - 1.0, -0.4, ext.position.y - 1.0),
 		Vector3(ext.size.x + 2.0, 5.6, ext.size.y + 4.8))
+	var content: AABB = _content_aabb(_root)
+	if content.size.length_squared() > 0.0:
+		bounds = bounds.merge(content)
 	var mesh_instances: int = 0
 	var batch_count: int = 0
 	var batch_instances: int = 0
@@ -333,6 +341,7 @@ static func _fingerprint_for(key: String, project: Dictionary, opts: Dictionary 
 	## 	openings:<level>     level + wall geometry of the level + openings on the level
 	## 	floors:<level>       level + rooms of the level + all wall geometry + exterior bounds
 	## 	framing:<level>      level + wall geometry/openings of the level + stairs + exterior bounds + preview
+	## 	stairs:<level>       level + stairs of the level + walls of the level + preview
 	## 	roof:<level>         level + roofs/gable openings of the level + gable-end walls + exterior bounds + preview
 	## 	deck:<level>         level + decks of the level + preview
 	## 	services:<level>     level + the service anchor wall (w-feature or first interior wall) + mepNodes/mepRuns + preview
@@ -357,6 +366,8 @@ static func _fingerprint_for(key: String, project: Dictionary, opts: Dictionary 
 			payload = {"level": level, "rooms": _entities_for_level(project, "rooms", lid), "walls": _wall_geo(project.get("walls", [])), "ext": ext, "first": lid == Schema.first_level_id(project)}
 		"framing":
 			payload = {"level": level, "walls": _wall_geo(_entities_for_level(project, "walls", lid)), "openings": _openings_for_level(project, lid), "stairs": project.get("stairs", []), "ext": ext, "preview": preview}
+		"stairs":
+			payload = {"level": level, "stairs": _entities_for_level(project, "stairs", lid), "walls": _wall_geo(_entities_for_level(project, "walls", lid)), "preview": preview}
 		"roof":
 			var gable_walls: Array = []
 			for w in _entities_for_level(project, "walls", lid):
@@ -633,6 +644,8 @@ func _build_furniture(container: Node3D, project: Dictionary, lid: String, level
 	if bool(_opts.get("preview", false)):
 		return {"members": [], "missing": missing, "extra": extra}
 	var cworld: Dictionary = Collision.build(project)
+	var fy: float = Schema.level_elevation_m(level)
+	var first_lid: String = Schema.first_level_id(project)
 	for item in project.get("furniture", []):
 		if Schema.entity_level_id(project, "furniture", item) != lid:
 			continue
@@ -641,7 +654,9 @@ func _build_furniture(container: Node3D, project: Dictionary, lid: String, level
 		var px: float = float(item["position"][0])
 		var pz: float = float(item["position"][1])
 		var elev: float = float(item.get("elevation", 0.0))
-		var base: float = Collision.floor_height_at(cworld, Vector2(px, pz))
+		# The level floor height is the collision reference: furniture sits on its own floor
+		# on upper levels and split levels, and on the solved floor height on the main level.
+		var base: float = Collision.floor_height_at(cworld, Vector2(px, pz), fy)
 		var asset_path := str(item.get("asset", ""))
 		if asset_path != "" and not FileAccess.file_exists(asset_path):
 			missing.append("Missing asset for %s: %s. A placeholder is shown; the project was not changed." % [fname, asset_path])
@@ -654,7 +669,11 @@ func _build_furniture(container: Node3D, project: Dictionary, lid: String, level
 			_root.add_child(ph)
 			extra.append(ph)
 			continue
-		var cy: float = RoofBuilder.ceiling_y(project, px, pz)
+		var cy: float
+		if lid == first_lid:
+			cy = RoofBuilder.ceiling_y(project, px, pz)
+		else:
+			cy = fy + Schema.level_ceiling_m(level)
 		var context := {"ceiling_local": cy - (base + elev)}
 		var item_root: Node3D = Furniture.build_item(item, context)
 		item_root.position = Vector3(px, base + elev, pz)
@@ -662,3 +681,55 @@ func _build_furniture(container: Node3D, project: Dictionary, lid: String, level
 		container.add_child(item_root)
 		_tag_descendants(item_root, LYR_FURNISHINGS, "furniture", fid, true)
 	return {"members": [], "missing": missing, "extra": extra}
+
+# ---------------------------------------------------------------------------
+# Bounds helper
+# ---------------------------------------------------------------------------
+
+static func _collect_aabbs(node: Node, xf: Transform3D, out: Array) -> void:
+	var local: Transform3D = xf
+	if node is Node3D:
+		local = xf * (node as Node3D).transform
+	if node is GeometryInstance3D:
+		var aabb := AABB()
+		if node is MultiMeshInstance3D:
+			var mm: MultiMesh = (node as MultiMeshInstance3D).multimesh
+			if mm != null:
+				aabb = mm.get_aabb()
+		elif node is MeshInstance3D:
+			var mesh: Mesh = (node as MeshInstance3D).mesh
+			if mesh != null:
+				aabb = mesh.get_aabb()
+		if aabb.size.length_squared() > 0.0:
+			out.append([local, aabb])
+	for c in node.get_children():
+		_collect_aabbs(c, local, out)
+
+static func _content_aabb(root: Node3D) -> AABB:
+	## Root-relative AABB of all meshes under root (root is at the origin of its parent).
+	var items: Array = []
+	_collect_aabbs(root, Transform3D.IDENTITY, items)
+	if items.is_empty():
+		return AABB()
+	var has: bool = false
+	var mn := Vector3.ZERO
+	var mx := Vector3.ZERO
+	for it in items:
+		var xf: Transform3D = it[0]
+		var bb: AABB = it[1]
+		for i in 8:
+			var corner: Vector3 = bb.position + Vector3(
+				bb.size.x if (i & 1) != 0 else 0.0,
+				bb.size.y if (i & 2) != 0 else 0.0,
+				bb.size.z if (i & 4) != 0 else 0.0)
+			var p: Vector3 = xf * corner
+			if not has:
+				mn = p
+				mx = p
+				has = true
+			else:
+				mn = Vector3(minf(mn.x, p.x), minf(mn.y, p.y), minf(mn.z, p.z))
+				mx = Vector3(maxf(mx.x, p.x), maxf(mx.y, p.y), maxf(mx.z, p.z))
+	if not has:
+		return AABB()
+	return AABB(mn, mx - mn)

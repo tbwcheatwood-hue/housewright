@@ -40,7 +40,9 @@ const MAX_ZOOM := 200.0
 const HIGHLIGHT_SECONDS := 3.0
 ## Tool ids accepted from AppState.ui.planTool / set_tool(). "select" is the default direct
 ## manipulation mode handled by this coordinator; every other id maps to one HWPlanTool.
-const TOOL_IDS := ["select", "measure", "wall", "opening", "opening-door", "stair", "mep", "mep-plumbing", "mep-hvac"]
+const TOOL_IDS := ["select", "measure", "wall", "opening", "opening-door", "stair", "stair-l-shaped", "stair-u-shaped", "stair-winder", "mep", "mep-plumbing", "mep-hvac"]
+## Short aliases accepted by set_tool() / AppState.ui.planTool.
+const TOOL_ALIASES := {"stair-l": "stair-l-shaped", "stair-u": "stair-u-shaped"}
 
 var _renderer: PlanRenderer
 var _underlay: PlanUnderlay
@@ -96,6 +98,13 @@ func _build_tools() -> void:
 	var door_tool := OpeningTool.new()
 	door_tool.kind = "door"
 	var stair := StairTool.new()
+	stair.kind = "straight"
+	var stair_l := StairTool.new()
+	stair_l.kind = "l-shaped"
+	var stair_u := StairTool.new()
+	stair_u.kind = "u-shaped"
+	var stair_w := StairTool.new()
+	stair_w.kind = "winder"
 	var mep_electrical := MepTool.new()
 	mep_electrical.system = "electrical"
 	var mep_plumbing := MepTool.new()
@@ -108,6 +117,9 @@ func _build_tools() -> void:
 		"opening": window_tool,
 		"opening-door": door_tool,
 		"stair": stair,
+		"stair-l-shaped": stair_l,
+		"stair-u-shaped": stair_u,
+		"stair-winder": stair_w,
 		"mep": mep_electrical,
 		"mep-plumbing": mep_plumbing,
 		"mep-hvac": mep_hvac,
@@ -152,7 +164,8 @@ func _on_workspace_changed(_ws: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _normalised_tool(raw: String) -> String:
-	return raw if TOOL_IDS.has(raw) else "select"
+	var id := str(TOOL_ALIASES.get(raw, raw))
+	return id if TOOL_IDS.has(id) else "select"
 
 
 func _active_level_id() -> String:
@@ -413,7 +426,8 @@ func _snap_with_endpoints(p: Vector2, project: Dictionary) -> Vector2:
 
 func set_tool(tool: String) -> void:
 	## Activates a tool by id: "select", "measure", "wall", "opening", "opening-door", "stair",
-	## "mep", "mep-plumbing", "mep-hvac". Unknown ids fall back to "select".
+	## "stair-l-shaped", "stair-u-shaped", "stair-winder", "mep", "mep-plumbing", "mep-hvac".
+	## Aliases "stair-l" and "stair-u" are accepted. Unknown ids fall back to "select".
 	if _drag.size() > 0:
 		cancel_interaction()
 	var id := _normalised_tool(tool)

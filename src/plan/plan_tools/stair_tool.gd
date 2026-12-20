@@ -1,27 +1,46 @@
 extends "res://src/plan/plan_tools/tool_base.gd"
-## Stair tool: drag on the plan to set the run and travel direction of a straight stair, or
-## click once for a default 3.6 m straight stair running east. The stair rises from the active
-## level's floor to its ceiling; risers, treads, rise height and tread depth are derived so the
-## stair always has whole risers between rise 2 and 9 m and treads of at least 0.18 m.
-## Committed through AppState.dispatch_command("place_stair"). Phase 3 adds other stair kinds,
-## landing geometry and floor cut-outs; the stored record already carries the kind.
+## Stair tool: drag on the plan to set the travel direction and run of a stair, or click once
+## for a default stair running east. One tool instance per kind:
+##   "stair" (straight), "stair-l-shaped", "stair-u-shaped", "stair-winder".
+## The record comes from HWStairSolver.default_record so every placed stair satisfies the IRC
+## stair limits (riser <= 7.75 in, tread >= 10 in, width >= 36 in) and rises from the active
+## level's floor to its ceiling. The drag length sets the total going (`run`); short drags keep
+## the solver's compliant default run. Committed through AppState.dispatch_command("place_stair").
 
-const DEFAULT_WIDTH := 0.95
-const DEFAULT_RUN := 3.6
+const StairSolver = preload("res://src/core/stair_solver.gd")
+const DEFAULT_WIDTH := 1.0
 const MIN_DRAG := 0.5
-const MIN_RUN := 1.2
 const MAX_RUN := 9.0
-const TARGET_RISE := 0.18
 const ACCENT := Color(0.83, 0.62, 0.3, 1.0)
 const FILL := Color(0.83, 0.62, 0.3, 0.16)
 
+## Stair kind of this tool instance: straight, l-shaped, u-shaped or winder.
+var kind: String = "straight"
 var _dragging := false
 var _start := Vector2.ZERO
 var _current := Vector2.ZERO
 
 
 func tool_id() -> String:
+	match kind:
+		"l-shaped":
+			return "stair-l-shaped"
+		"u-shaped":
+			return "stair-u-shaped"
+		"winder":
+			return "stair-winder"
 	return "stair"
+
+
+func _kind_label() -> String:
+	match kind:
+		"l-shaped":
+			return "L-shaped"
+		"u-shaped":
+			return "U-shaped"
+		"winder":
+			return "Winder"
+	return "Straight"
 
 
 func on_activate() -> void:
@@ -38,8 +57,8 @@ func has_state() -> bool:
 
 func status_hint() -> String:
 	if _dragging:
-		return "Release to place the stair · Esc cancels"
-	return "Stair tool · drag on the plan to set the run and direction · click for a default 3.6 m straight stair"
+		return "Release to place the %s stair · Esc cancels" % _kind_label().to_lower()
+	return "%s stair tool · drag on the plan to set direction and run · click for a default stair" % _kind_label()
 
 
 func cursor_shape() -> int:
@@ -61,61 +80,57 @@ func on_mouse_move(_local: Vector2, world: Vector2) -> bool:
 	return false
 
 
-func _stair_params() -> Dictionary:
-	## Derived stair numbers for the current drag (or the default stair on a simple click).
+func _stair_record() -> Dictionary:
+	## Preview/placement record for the current drag (or the default stair on a simple click).
 	var delta := _current - _start
 	var length := delta.length()
 	var rotation := 0.0
-	var run := DEFAULT_RUN
+	var run := -1.0
 	if length >= MIN_DRAG:
 		rotation = snappedf(atan2(-delta.y, delta.x), 0.0001)
-		run = clampf(snappedf(length, PlanSnap.GRID_STEP), MIN_RUN, MAX_RUN)
+		run = snappedf(length, PlanSnap.GRID_STEP)
 	var level: Dictionary = active_level()
 	var rise := snappedf(Schema.level_ceiling_m(level), 0.01)
 	if rise < 2.0:
 		rise = 2.7
-	var risers := maxi(2, int(round(rise / TARGET_RISE)))
-	var treads := risers - 1
-	var rise_height := snappedf(rise / float(risers), 0.0001)
-	var tread_depth := snappedf(run / float(maxi(1, treads)), 0.0001)
-	return {
-		"start": _start,
-		"rotation": rotation,
-		"run": run,
+	var opts: Dictionary = {
 		"rise": rise,
-		"risers": risers,
-		"treads": treads,
-		"rise_height": rise_height,
-		"tread_depth": tread_depth,
 		"width": DEFAULT_WIDTH,
+		"name": "%s stair" % _kind_label(),
 	}
+	if run > 0.0:
+		opts["run"] = clampf(run, 0.0, MAX_RUN)
+	return StairSolver.default_record(kind, "preview", str(level.get("id", active_level_id())), _start, rotation, opts)
 
 
 func on_left_release(_local: Vector2, _world: Vector2) -> bool:
 	if not _dragging:
 		return false
 	_dragging = false
-	var p: Dictionary = _stair_params()
+	var rec: Dictionary = _stair_record()
+	var solved: Dictionary = StairSolver.solve(rec)
 	var level: Dictionary = active_level()
 	var args: Dictionary = {
-		"name": "Stair",
-		"kind": "straight",
+		"name": str(rec.get("name", "%s stair" % _kind_label())),
+		"kind": str(rec.get("kind", "straight")),
 		"direction": "up",
-		"position": arr2(p["start"]),
-		"rotation": float(p["rotation"]),
-		"width": float(p["width"]),
-		"run": float(p["run"]),
-		"rise": float(p["rise"]),
-		"risers": int(p["risers"]),
-		"treads": int(p["treads"]),
-		"rise_height": float(p["rise_height"]),
-		"tread_depth": float(p["tread_depth"]),
-		"handrails": true,
+		"position": rec.get("position", arr2(_start)),
+		"rotation": float(rec.get("rotation", 0.0)),
+		"width": float(rec.get("width", DEFAULT_WIDTH)),
+		"run": float(rec.get("run", 3.6)),
+		"rise": float(rec.get("rise", 2.7)),
+		"risers": int(rec.get("risers", solved.get("n_risers", 14))),
+		"treads": int(rec.get("treads", 14)),
+		"rise_height": float(rec.get("rise_height", 0.0)),
+		"tread_depth": float(rec.get("tread_depth", 0.0)),
+		"handrails": bool(rec.get("handrails", true)),
+		"landing": rec.get("landing", {}),
+		"well": rec.get("well", {}),
 		"levelId": str(level.get("id", active_level_id())),
 	}
 	run_command(
 		"place_stair", args,
-		"Stair placed: %.2f m run, %.2f m rise, %d risers." % [float(p["run"]), float(p["rise"]), int(p["risers"])]
+		"%s stair placed: %.2f m run, %.2f m rise, %d risers." % [_kind_label(), float(args["run"]), float(args["rise"]), int(args["risers"])]
 	)
 	flash_hint()
 	return true
@@ -124,40 +139,42 @@ func on_left_release(_local: Vector2, _world: Vector2) -> bool:
 func draw_overlay(canvas: CanvasItem, ctx: Dictionary) -> void:
 	if not _dragging:
 		return
-	var p: Dictionary = _stair_params()
-	var start: Vector2 = p["start"]
-	var rot: float = float(p["rotation"])
-	var run: float = float(p["run"])
-	var width: float = float(p["width"])
-	var treads: int = int(p["treads"])
-	# Plan travel direction for rotation.y = rot is (cos, -sin) in (x, z).
-	var dir := Vector2(cos(rot), -sin(rot))
-	var perp := Vector2(-dir.y, dir.x) * (width * 0.5)
-	var corners := PackedVector2Array([
-		to_screen(ctx, start - perp),
-		to_screen(ctx, start + dir * run - perp),
-		to_screen(ctx, start + dir * run + perp),
-		to_screen(ctx, start + perp),
-	])
-	canvas.draw_colored_polygon(corners, FILL)
-	var closed := PackedVector2Array(corners)
-	closed.append(corners[0])
-	canvas.draw_polyline(closed, ACCENT, 2.0, true)
-	if treads > 0 and run > 0.01:
-		var step := run / float(treads)
-		for i in range(1, treads):
-			var a := to_screen(ctx, start + dir * (step * float(i)) - perp)
-			var b := to_screen(ctx, start + dir * (step * float(i)) + perp)
-			canvas.draw_line(a, b, Color(ACCENT, 0.55), 1.0, true)
-	# Direction arrow.
-	var from := to_screen(ctx, start + dir * (run * 0.22))
-	var to := to_screen(ctx, start + dir * (run * 0.78))
-	canvas.draw_line(from, to, ACCENT, 2.2, true)
-	var s2 := to_screen(ctx, start + dir * run + perp + dir * 0.18)
-	var s1 := to_screen(ctx, start + dir * run - perp + dir * 0.18)
-	var label := "Stair · %.2f m · %d risers" % [run, int(p["risers"])]
+	var rec: Dictionary = _stair_record()
+	var solved: Dictionary = StairSolver.solve(rec)
+	var treads: Array = solved.get("treads", [])
+	var landings: Array = solved.get("landings", [])
+	for t_v in treads:
+		var t: Dictionary = t_v
+		var pts := _corners_screen(ctx, t.get("corners", PackedVector3Array()))
+		if pts.size() >= 3:
+			canvas.draw_colored_polygon(pts, FILL)
+			var closed := PackedVector2Array(pts)
+			closed.append(pts[0])
+			canvas.draw_polyline(closed, Color(ACCENT, 0.55), 1.0, true)
+	for l_v in landings:
+		var l: Dictionary = l_v
+		var pts_l := _corners_screen(ctx, l.get("corners", PackedVector3Array()))
+		if pts_l.size() >= 3:
+			var closed_l := PackedVector2Array(pts_l)
+			closed_l.append(pts_l[0])
+			canvas.draw_polyline(closed_l, ACCENT, 2.0, true)
+	# Direction arrow along the walk line.
+	var walk: PackedVector3Array = solved.get("walk_path", PackedVector3Array())
+	if walk.size() >= 2:
+		var a := to_screen(ctx, Vector2(walk[0].x, walk[0].z))
+		var b := to_screen(ctx, Vector2(walk[walk.size() - 1].x, walk[walk.size() - 1].z))
+		canvas.draw_line(a.lerp(b, 0.2), a.lerp(b, 0.8), ACCENT, 2.2, true)
+	var bounds: Rect2 = solved.get("bounds", Rect2())
+	var label := "Stair · %s · %.2f m · %d risers" % [_kind_label().to_lower(), float(solved.get("run", 0.0)), int(solved.get("n_risers", 0))]
 	var tw := text_width(label, 11)
-	var mid := (s1 + s2) * 0.5
+	var mid := to_screen(ctx, bounds.get_center()) + Vector2(0.0, bounds.size.y * float(ctx.get("zoom", 48.0)) * 0.5 + 18.0)
 	var rect := Rect2(mid.x - tw * 0.5 - 8.0, mid.y - 12.0, tw + 16.0, 21.0)
 	canvas.draw_style_box(pill_style(Color(0.06, 0.09, 0.075, 0.92), ACCENT, 10), rect)
 	canvas.draw_string(font_bold(), Vector2(rect.position.x + 8.0, rect.position.y + 15.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.96, 0.95, 0.9))
+
+
+func _corners_screen(ctx: Dictionary, corners: PackedVector3Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for c in corners:
+		out.append(to_screen(ctx, Vector2(c.x, c.z)))
+	return out

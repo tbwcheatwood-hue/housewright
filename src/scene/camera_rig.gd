@@ -210,8 +210,10 @@ func update_walk(delta: float) -> void:
 		wish = wish.normalized() * speed * delta
 	var cur := Vector2(walk_pos.x, walk_pos.z)
 	var cworld: Dictionary = owner_view.collision_world
-	var nxt: Vector2 = Collision.resolve_move(cworld, cur, Vector2(wish.x, wish.z), 0.24)
-	var floor_y: float = Collision.floor_height_at(cworld, nxt)
+	# Foot height selects the walkable level/stair ramp nearest to the walker (multi-level).
+	var foot_y: float = walk_pos.y - Schema.EYE_HEIGHT
+	var nxt: Vector2 = Collision.resolve_move(cworld, cur, Vector2(wish.x, wish.z), 0.24, foot_y)
+	var floor_y: float = Collision.floor_height_at(cworld, nxt, foot_y)
 	var target_y: float = floor_y + Schema.EYE_HEIGHT
 	var new_y: float = lerpf(walk_pos.y, target_y, 1.0 - exp(-9.0 * delta))
 	walk_pos = Vector3(nxt.x, new_y, nxt.y)

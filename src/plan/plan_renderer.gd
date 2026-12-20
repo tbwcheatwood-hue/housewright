@@ -13,6 +13,7 @@ class_name HWPlanRenderer
 
 const Geometry = preload("res://src/core/geometry.gd")
 const Schema = preload("res://src/core/schema.gd")
+const StairSolver = preload("res://src/core/stair_solver.gd")
 const PlanSnap = preload("res://src/plan/plan_snap.gd")
 const UIKit = preload("res://src/ui/uikit.gd")
 
@@ -924,12 +925,34 @@ static func stair_dir(s: Dictionary) -> Vector2:
 
 
 static func stair_polygon(s: Dictionary) -> PackedVector2Array:
+	## Plan bounding quad of a stair (all flights and landings) for ghost overlays, hit
+	## outlines and selection highlights. Falls back to the simple straight footprint when the
+	## solver rejects the record.
+	var solved: Dictionary = StairSolver.solve(s)
+	var bounds: Rect2 = solved.get("bounds", Rect2())
+	if bool(solved.get("ok", false)) and bounds.size.x > 0.01 and bounds.size.y > 0.01:
+		return PackedVector2Array([
+			bounds.position,
+			Vector2(bounds.end.x, bounds.position.y),
+			bounds.end,
+			Vector2(bounds.position.x, bounds.end.y),
+		])
 	var pos_raw: Array = s.get("position", [0.0, 0.0])
 	var pos := Vector2(float(pos_raw[0]), float(pos_raw[1]))
 	var dir := stair_dir(s)
 	var perp := Vector2(-dir.y, dir.x) * (float(s.get("width", 0.95)) * 0.5)
 	var run := float(s.get("run", 3.6))
 	return PackedVector2Array([pos - perp, pos + dir * run - perp, pos + dir * run + perp, pos + perp])
+
+static func stair_footprints(s: Dictionary) -> Array:
+	## Tread and landing plan polygons from HWStairSolver (empty when the record is invalid).
+	var solved: Dictionary = StairSolver.solve(s)
+	var out: Array = []
+	if not bool(solved.get("ok", false)):
+		return out
+	for p_v in solved.get("footprints", []):
+		out.append(p_v)
+	return out
 
 
 func _draw_stairs(canvas: CanvasItem, ctx: Dictionary, project: Dictionary, active_id: String) -> void:
@@ -942,40 +965,66 @@ func _draw_stairs(canvas: CanvasItem, ctx: Dictionary, project: Dictionary, acti
 
 
 func _draw_stair(canvas: CanvasItem, ctx: Dictionary, s: Dictionary) -> void:
-	var poly_w := stair_polygon(s)
-	var pts := PackedVector2Array()
-	for p in poly_w:
-		pts.append(_w2s(ctx, p))
-	_draw_fill_poly(canvas, pts, C_STAIR_FILL)
-	_draw_poly_outline(canvas, pts, C_STAIR, 1.5)
-	var pos_raw: Array = s.get("position", [0.0, 0.0])
-	var pos := Vector2(float(pos_raw[0]), float(pos_raw[1]))
-	var dir := stair_dir(s)
-	var perp := Vector2(-dir.y, dir.x) * (float(s.get("width", 0.95)) * 0.5)
-	var treads := int(s.get("treads", 0))
-	var run := float(s.get("run", 3.6))
-	if treads > 0 and run > 0.01:
-		var step := run / float(treads)
-		for i in range(1, treads):
-			var a := _w2s(ctx, pos + dir * (step * float(i)) - perp)
-			var b := _w2s(ctx, pos + dir * (step * float(i)) + perp)
-			canvas.draw_line(a, b, Color(C_STAIR, 0.5), 0.9, true)
-	# Direction arrow.
-	var from := _w2s(ctx, pos + dir * (run * 0.12))
-	var to := _w2s(ctx, pos + dir * (run * 0.88))
-	canvas.draw_line(from, to, Color(C_STAIR, 0.85), 1.6, true)
-	var head := (to - from).normalized()
-	if head.length() > 0.5:
-		var nrm := Vector2(-head.y, head.x)
-		canvas.draw_line(to, to - head * 7.0 + nrm * 3.5, C_STAIR, 1.6, true)
-		canvas.draw_line(to, to - head * 7.0 - nrm * 3.5, C_STAIR, 1.6, true)
-	# Label pill beside the flight: UP / DN and the riser count.
-	var mid := _w2s(ctx, pos + dir * (run * 0.5) + perp)
-	var label := "%s · %d R" % [("DN" if str(s.get("direction", "up")) == "down" else "UP"), int(s.get("risers", 0))]
-	var tw := _text_w(label, _font_bold, 10)
-	var rect := Rect2(mid.x - tw * 0.5 - 6.0, mid.y - 9.0, tw + 12.0, 18.0)
-	_draw_pill(canvas, rect, Color(Schema.C_PAPER, 0.9), Color(C_STAIR, 0.6), 1, 6)
-	_draw_text_centered(canvas, label, rect.position + rect.size * 0.5, _font_bold, 10, Schema.C_INK_SOFT)
+	## Draws the solved stair: every tread/landing footprint (straight, L, U or winder), a walk
+	## arrow along the solver walk line and an UP/DN label pill.
+	var solved: Dictionary = StairSolver.solve(s)
+	if not bool(solved.get("ok", false)):
+		# Invalid record: keep a readable placeholder footprint.
+		var poly_bad := stair_polygon(s)
+		var pts_bad := PackedVector2Array()
+		for p in poly_bad:
+			pts_bad.append(_w2s(ctx, p))
+		_draw_fill_poly(canvas, pts_bad, C_STAIR_FILL)
+		_draw_poly_outline(canvas, pts_bad, C_STAIR, 1.5)
+		return
+	var is_winder: bool = str(solved.get("kind", "straight")) == "winder"
+	for t_v in solved.get("treads", []):
+		var t: Dictionary = t_v
+		var corners: PackedVector3Array = t.get("corners", PackedVector3Array())
+		var pts := PackedVector2Array()
+		for c in corners:
+			pts.append(_w2s(ctx, Vector2(c.x, c.z)))
+		if pts.size() >= 3:
+			var fill := C_STAIR_FILL
+			if is_winder and bool(t.get("winder", false)):
+				fill = Color(0.86, 0.72, 0.5, 0.52)
+			_draw_fill_poly(canvas, pts, fill)
+			_draw_poly_outline(canvas, pts, Color(C_STAIR, 0.5), 0.8)
+	for l_v in solved.get("landings", []):
+		var l: Dictionary = l_v
+		var corners_l: PackedVector3Array = l.get("corners", PackedVector3Array())
+		var pts_l := PackedVector2Array()
+		for c in corners_l:
+			pts_l.append(_w2s(ctx, Vector2(c.x, c.z)))
+		if pts_l.size() >= 3:
+			_draw_fill_poly(canvas, pts_l, Color(0.86, 0.78, 0.62, 0.58))
+			_draw_poly_outline(canvas, pts_l, C_STAIR, 1.2)
+	# Direction arrow along the walk line (walk_path runs bottom to top; for down stairs it
+	# starts at this floor and descends, so the arrow keeps the travel direction).
+	var walk: PackedVector3Array = solved.get("walk_path", PackedVector3Array())
+	if walk.size() >= 2:
+		var start_w := Vector2(walk[0].x, walk[0].z)
+		var end_w := Vector2(walk[walk.size() - 1].x, walk[walk.size() - 1].z)
+		var from := _w2s(ctx, start_w.lerp(end_w, 0.2))
+		var to := _w2s(ctx, start_w.lerp(end_w, 0.8))
+		canvas.draw_line(from, to, Color(C_STAIR, 0.85), 1.6, true)
+		var head := (to - from).normalized()
+		if head.length() > 0.5:
+			var nrm := Vector2(-head.y, head.x)
+			canvas.draw_line(to, to - head * 7.0 + nrm * 3.5, C_STAIR, 1.6, true)
+			canvas.draw_line(to, to - head * 7.0 - nrm * 3.5, C_STAIR, 1.6, true)
+		# Label pill beside the middle of the walk line: UP / DN, riser count, kind.
+		var bounds: Rect2 = solved.get("bounds", Rect2())
+		var mid_w := start_w.lerp(end_w, 0.5)
+		var perp := Vector2(-(end_w.y - start_w.y), end_w.x - start_w.x)
+		if perp.length() > 0.001:
+			perp = perp.normalized() * maxf(0.35, bounds.size.y * 0.5 + 0.18)
+		var mid := _w2s(ctx, mid_w + perp)
+		var label := "%s · %d R" % [("DN" if str(solved.get("direction", "up")) == "down" else "UP"), int(solved.get("n_risers", 0))]
+		var tw := _text_w(label, _font_bold, 10)
+		var rect := Rect2(mid.x - tw * 0.5 - 6.0, mid.y - 9.0, tw + 12.0, 18.0)
+		_draw_pill(canvas, rect, Color(Schema.C_PAPER, 0.9), Color(C_STAIR, 0.6), 1, 6)
+		_draw_text_centered(canvas, label, rect.position + rect.size * 0.5, _font_bold, 10, Schema.C_INK_SOFT)
 
 
 func _draw_mep(canvas: CanvasItem, ctx: Dictionary, project: Dictionary, active_id: String) -> void:
