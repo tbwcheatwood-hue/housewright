@@ -5,6 +5,12 @@ class_name HWFurniture
 ## front faces local +Z. HWCabinBuilder positions and tags the meshes.
 
 const Kit = preload("res://src/art/mesh_kit.gd")
+const Interop = preload("res://src/core/gltf_interop.gd")
+
+# Loaded custom glTF models, keyed by asset path and modified time. Each entry holds the
+# generated template scene plus its bounds; every placement duplicates the template so
+# several furniture items can share one imported .glb.
+static var _asset_cache: Dictionary = {}
 
 static func b(root: Node, size: Vector3, pos: Vector3, mat: String, rot: Vector3 = Vector3.ZERO, shadow: bool = true) -> MeshInstance3D:
 	return Kit.box(root, size, pos, mat, "", false, "none", "", false, rot, shadow)
@@ -24,6 +30,14 @@ static func build_item(item: Dictionary, context: Dictionary = {}) -> Node3D:
 	var h := float(item.get("height", 0.6))
 	var mat := str(item.get("material", "oak-furniture"))
 	var variant := str(item.get("variant", ""))
+	var asset := str(item.get("asset", ""))
+	# Custom glTF furniture: type "custom" or any item backed by an asset path (.glb / .gltf).
+	if t == "custom" or asset != "":
+		if asset == "":
+			_custom_fallback(root, w, d, h)
+		else:
+			_custom_asset(root, asset, w, d, h)
+		return root
 	match t:
 		"sofa": _sofa(root, w, d, h, mat)
 		"armchair": _armchair(root, w, d, h, mat)
@@ -50,6 +64,57 @@ static func build_item(item: Dictionary, context: Dictionary = {}) -> Node3D:
 		"pendant": _pendant(root, w, d, h, mat, float(context.get("ceiling_local", 3.0)))
 		"deck-chair": _deck_chair(root, w, d, h, mat)
 	return root
+
+# ---------------------------------------------------------------------------
+# Custom glTF assets
+# ---------------------------------------------------------------------------
+
+static func clear_asset_cache() -> void:
+	## Drops cached template scenes (for example after an asset file was replaced on disk).
+	_asset_cache.clear()
+
+static func _asset_key(asset_path: String) -> String:
+	var abs_path := ProjectSettings.globalize_path(asset_path) if asset_path.begins_with("res://") or asset_path.begins_with("user://") else asset_path
+	var mtime: int = FileAccess.get_modified_time(abs_path) if FileAccess.file_exists(abs_path) else 0
+	return "%s|%d" % [asset_path, mtime]
+
+static func _load_custom_asset(asset_path: String) -> Dictionary:
+	var key := _asset_key(asset_path)
+	if _asset_cache.has(key):
+		return _asset_cache[key]
+	var res: Dictionary = Interop.import_glb(asset_path)
+	if bool(res.get("ok", false)):
+		_asset_cache[key] = res
+	return res
+
+static func _custom_fallback(root: Node3D, w: float, d: float, h: float) -> void:
+	# Neutral block so a custom item with a broken or empty asset never crashes the scene.
+	var bw: float = maxf(0.05, w)
+	var bd: float = maxf(0.05, d)
+	var bh: float = maxf(0.05, h)
+	b(root, Vector3(bw, bh, bd), Vector3(0, bh * 0.5, 0), "missing")
+
+static func _custom_asset(root: Node3D, asset_path: String, w: float, d: float, h: float) -> void:
+	## Instances a cached glTF template under the item root, scaled to the item footprint and
+	## height, centred on the item position with its base at local y = 0.
+	var loaded: Dictionary = _load_custom_asset(asset_path)
+	var template = loaded.get("root", null)
+	if not bool(loaded.get("ok", false)) or template == null or not (template is Node3D):
+		_custom_fallback(root, w, d, h)
+		return
+	var bounds: AABB = loaded.get("bounds", AABB())
+	var sx: float = bounds.size.x if bounds.size.x > 0.0001 else 1.0
+	var sy: float = bounds.size.y if bounds.size.y > 0.0001 else 1.0
+	var sz: float = bounds.size.z if bounds.size.z > 0.0001 else 1.0
+	var holder := Node3D.new()
+	holder.name = "AssetFit"
+	holder.scale = Vector3(maxf(0.05, w) / sx, maxf(0.05, h) / sy, maxf(0.05, d) / sz)
+	var inst: Node = (template as Node3D).duplicate()
+	inst.name = "AssetModel"
+	if inst is Node3D:
+		(inst as Node3D).position = -Vector3(bounds.position.x + bounds.size.x * 0.5, bounds.position.y, bounds.position.z + bounds.size.z * 0.5)
+	holder.add_child(inst)
+	root.add_child(holder)
 
 # ---------------------------------------------------------------------------
 # Seating and tables

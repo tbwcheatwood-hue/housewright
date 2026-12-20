@@ -2,7 +2,15 @@ extends Control
 class_name HWSceneView
 ## The single 3D viewport: Forward+ rendering, procedural PBR materials, three lighting presets,
 ## layer clipping/ghosting/isolate, first-person collision, orbit controls, cutaway reveal and
-## verified PNG capture. It rebuilds only the house when a wall moves; the forest stays cached.
+## verified PNG capture.
+##
+## This file is the thin coordinator. The work lives in dedicated helpers:
+## - camera_rig.gd (HWCameraRig): orbit, first-person walk and pose transitions
+## - section_cut.gd (HWSectionCut): section shader globals and the scripted cutaway reveal
+## - capture_pipeline.gd (HWCapturePipeline): verified clean-frame PNG capture
+## The house is built and updated through an incremental HWStructureBuilder session (per-level,
+## per-subsystem dirty flags), so moving one wall does not rebuild untouched roofs or foundations.
+## The forest environment stays cached and only rebuilds when the site changes.
 
 signal camera_moved(pose: Dictionary)
 signal object_picked(kind: String, id: String)
@@ -12,10 +20,12 @@ signal photo_exported(result: Dictionary)
 const Schema = preload("res://src/core/schema.gd")
 const Geometry = preload("res://src/core/geometry.gd")
 const Layers = preload("res://src/core/layers.gd")
-const Mats = preload("res://src/scene/materials.gd")
 const CabinBuilder = preload("res://src/scene/cabin_builder.gd")
 const EnvironmentArt = preload("res://src/scene/environment.gd")
 const Collision = preload("res://src/walkthrough/collision.gd")
+const CameraRig = preload("res://src/scene/camera_rig.gd")
+const SectionCut = preload("res://src/scene/section_cut.gd")
+const CaptureScript = preload("res://src/scene/capture_pipeline.gd")
 
 var project: Dictionary = {}
 var preview_project: Dictionary = {}
@@ -31,6 +41,7 @@ var viewport: SubViewport
 var world_root: Node3D
 var env_parent: Node3D
 var house_parent: Node3D
+var preview_parent: Node3D
 var lights_root: Node3D
 var world_env: WorldEnvironment
 var env: Environment
@@ -47,52 +58,56 @@ var env_meshes: Array = []
 var interior_lights: Array = []
 var missing_parts: Array = []
 
-# Camera state
-var _orbit_pos: Vector3 = Vector3(-15.5, 14.2, 16.5)
-var _orbit_target: Vector3 = Vector3(-0.5, 1.2, 0.6)
-var _orbit_fov: float = 32.0
-var _walk_pos: Vector3 = Vector3(-5.55, 1.92, 1.15)
-var _yaw: float = 0.0
-var _pitch: float = 0.0
-var _cam_fov: float = 32.0
-var _camera_mode: String = "orbit"
-var _transition: Dictionary = {}
-var _dragging: int = 0
-var _drag_moved: bool = false
-var _last_mouse: Vector2 = Vector2.ZERO
-var _ignore_mode_signal: bool = false
-var _preview_active: bool = false
+# Helpers.
+var _rig: HWCameraRig
+var _section_cut: HWSectionCut
+var _capture: HWCapturePipeline
 
-# Cutaway reveal state
-var _reveal_active: bool = false
-var _reveal_t: float = 0.0
-var _reveal_dur: float = 5.0
-var _reveal_from: float = 9.5
-var _reveal_to: float = -1.2
-var _reveal_pos: float = 9.5
+# Incremental builder sessions: one for the real project, one for drag previews.
+var _full_session = null
+var _preview_session = null
 
-# Photo capture override
-var _capture_override: bool = false
-var _capture_photo: Dictionary = {}
-var _photo_busy: bool = false
-
-# Pending preview and perf
+# Pending preview and perf.
 var _pending_preview: bool = false
 var _last_preview_ms: int = 0
 var _last_site_sig: String = ""
 var _frame_times: Array = []
 var _frame_last_usec: int = 0
 var _stats := {"frames": 0}
-var _last_emitted_cam_ms: int = 0
+var _preview_active: bool = false
+
+# Capture flags live in the capture pipeline; these read-only views keep the settings code terse.
+var _photo_busy: bool:
+	get:
+		return _capture.busy
+var _capture_override: bool:
+	get:
+		return _capture.capture_override
+var _capture_photo: Dictionary:
+	get:
+		return _capture.capture_settings
 
 func _ready() -> void:
 	UIKit_full(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
+	_rig = CameraRig.new()
+	_section_cut = SectionCut.new()
+	_capture = CaptureScript.new()
 	_setup_nodes()
+	_rig.setup(camera, self)
+	_capture.setup(viewport, container)
+	_capture.on_state_change = _refresh_capture_state
+	_capture.on_exported = _on_photo_exported
 	_connect_state()
 	_sync_all()
 	set_process(true)
+
+func _exit_tree() -> void:
+	_dispose_session(_full_session)
+	_full_session = null
+	_dispose_session(_preview_session)
+	_preview_session = null
 
 static func UIKit_full(c: Control) -> void:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -127,6 +142,10 @@ func _setup_nodes() -> void:
 	house_parent = Node3D.new()
 	house_parent.name = "House"
 	world_root.add_child(house_parent)
+	preview_parent = Node3D.new()
+	preview_parent.name = "PreviewHouse"
+	preview_parent.visible = false
+	world_root.add_child(preview_parent)
 	lights_root = Node3D.new()
 	lights_root.name = "Lights"
 	world_root.add_child(lights_root)
@@ -197,7 +216,7 @@ func _sync_all() -> void:
 	view = AppState.view.duplicate(true)
 	selection = AppState.selection.duplicate(true)
 	workspace = AppState.workspace
-	_camera_mode = str(view.get("cameraMode", "orbit"))
+	_rig.mode = str(view.get("cameraMode", "orbit"))
 	_rebuild_env(true)
 	_rebuild_house(project, false)
 	_rebuild_lights(project)
@@ -232,8 +251,36 @@ func _collect_env(node: Node, out: Array) -> void:
 			out.append(c)
 		_collect_env(c, out)
 
+func _dispose_session(session) -> void:
+	if session != null and is_instance_valid(session) and session.has_method("dispose"):
+		session.dispose()
+
 func _rebuild_house(p: Dictionary, preview_mode: bool) -> void:
-	var res: Dictionary = CabinBuilder.build_house(house_parent, p, {"preview": preview_mode})
+	## Updates the house meshes. The real project keeps a long-lived builder session that
+	## rebuilds only the levels/subsystems whose inputs changed. Drag previews use a second
+	## session on their own parent, so both can stay warm at the same time.
+	var res: Dictionary = {}
+	if preview_mode:
+		if _preview_session == null:
+			_preview_session = CabinBuilder.begin_session(preview_parent, p, {"preview": true})
+			res = _preview_session.last_result() if _preview_session != null else {}
+		else:
+			res = _preview_session.update(p, {"preview": true})
+		preview_parent.visible = true
+		house_parent.visible = false
+	else:
+		if _preview_session != null:
+			_dispose_session(_preview_session)
+			_preview_session = null
+		preview_parent.visible = false
+		house_parent.visible = true
+		if _full_session == null:
+			_full_session = CabinBuilder.begin_session(house_parent, p, {})
+			res = _full_session.last_result() if _full_session != null else {}
+		else:
+			res = _full_session.update(p)
+	if res == null or res.is_empty():
+		res = {"root": null, "pickables": [], "all_meshes": [], "missing_parts": []}
 	house_result = res
 	house_meshes = res.get("all_meshes", [])
 	missing_parts = res.get("missing_parts", [])
@@ -307,13 +354,7 @@ func _on_build_changed() -> void:
 
 func _on_view_changed() -> void:
 	view = AppState.view.duplicate(true)
-	var new_mode := str(view.get("cameraMode", "orbit"))
-	if new_mode != _camera_mode and not _ignore_mode_signal and _transition.is_empty():
-		if new_mode == "walk":
-			_sync_walk_from_camera()
-		else:
-			_sync_orbit_from_camera()
-		_camera_mode = new_mode
+	_rig.on_view_changed(str(view.get("cameraMode", "orbit")))
 	_apply_view_settings()
 	_apply_layer_state()
 
@@ -342,30 +383,15 @@ func _handle_camera_request(req: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _local_build() -> Dictionary:
-	if not _reveal_active:
-		return build
-	var b: Dictionary = build.duplicate(true)
-	if not b.has("section"):
-		b["section"] = Schema.default_build()["section"]
-	b["section"]["enabled"] = true
-	b["section"]["axis"] = "x"
-	b["section"]["position"] = _reveal_pos
-	b["section"]["reveal"] = smoothstep(0.36, 0.8, clampf(_reveal_t / maxf(0.01, _reveal_dur), 0.0, 1.0))
-	return b
+	return _section_cut.reveal_build(build, Schema.default_build()["section"])
 
 func _apply_layer_state() -> void:
 	if world_root == null:
 		return
 	var b := _local_build()
-	var section_active: bool = bool(b.get("section", {}).get("enabled", false))
-	var axis: String = str(b.get("section", {}).get("axis", "x"))
-	var pos: float = float(b.get("section", {}).get("position", 9.5))
-	var normal := Vector3(1, 0, 0) if axis == "x" else Vector3(0, 0, 1)
-	RenderingServer.global_shader_parameter_set("hw_section_enabled", 1.0 if section_active else 0.0)
-	RenderingServer.global_shader_parameter_set("hw_section_normal", normal)
-	RenderingServer.global_shader_parameter_set("hw_section_pos", pos)
+	SectionCut.apply_globals(b)
 	var eff_quality := "edit" if _preview_active else str(view.get("quality", "showcase"))
-	var wind_on: bool = (not bool(view.get("reducedMotion", false))) and eff_quality != "edit" and not _capture_override and not _reveal_active
+	var wind_on: bool = (not bool(view.get("reducedMotion", false))) and eff_quality != "edit" and not _capture_override and not _section_cut.active
 	RenderingServer.global_shader_parameter_set("hw_wind", 1.0 if wind_on else 0.0)
 	var eff_layers := Layers.effective_layers(b)
 	var sel_id := str(selection.get("id", ""))
@@ -393,6 +419,8 @@ func _apply_layer_state() -> void:
 			_set_instance(m, 0.0, bool(eff2.get("ghost", false)), alpha2, false)
 
 func _set_instance(m: GeometryInstance3D, role: float, ghost: bool, alpha: float, selected: bool) -> void:
+	## Per-node instance uniforms work for MeshInstance3D and MultiMeshInstance3D in Godot 4.8,
+	## so a MultiMesh batch of framing members or boards is controlled as one tagged mesh.
 	m.set_instance_shader_parameter("hw_role", role)
 	m.set_instance_shader_parameter("hw_ghost", 1.0 if ghost else 0.0)
 	m.set_instance_shader_parameter("hw_alpha", 1.0 if ghost else clampf(alpha, 0.0, 1.0))
@@ -550,7 +578,7 @@ func _apply_camera_optics(quality: String, effects: Dictionary, photo: Dictionar
 	if photo_active:
 		camera.fov = float(photo.get("fov", 50.0))
 	else:
-		camera.fov = _cam_fov
+		camera.fov = _rig.cam_fov
 	var dof_on: bool = (bool(effects.get("dof", false)) or (photo_active and bool(photo.get("dof", false)))) and (hi_q or quality == "capture")
 	cam_attr.dof_blur_far_enabled = dof_on
 	cam_attr.dof_blur_far_distance = float(photo.get("focusDistance", 3.2))
@@ -559,130 +587,83 @@ func _apply_camera_optics(quality: String, effects: Dictionary, photo: Dictionar
 	cam_attr.dof_blur_amount = clampf(0.24 / maxf(1.4, float(photo.get("fStop", 2.8))), 0.015, 0.14) if dof_on else 0.05
 
 # ---------------------------------------------------------------------------
-# Camera: orbit, walk, transitions
+# Callbacks used by the camera rig and capture pipeline
 # ---------------------------------------------------------------------------
 
-func _sync_walk_from_camera() -> void:
-	_walk_pos = camera.global_position
-	var fwd := -camera.global_transform.basis.z
-	_yaw = atan2(-fwd.x, -fwd.z)
-	_pitch = asin(clampf(fwd.y, -0.999, 0.999))
+func photo_active() -> bool:
+	## True while Photo Mode is on or a capture is being rendered.
+	return bool(view.get("photoMode", false)) or _capture.capture_override
 
-func _sync_orbit_from_camera() -> void:
-	_orbit_pos = camera.global_position
-	_orbit_target = _orbit_pos - camera.global_transform.basis.z * 4.0
-	_orbit_fov = camera.fov
-	_cam_fov = camera.fov
+func active_photo() -> Dictionary:
+	## The photo settings in force right now (capture override or live Photo Mode values).
+	return _capture.capture_settings if _capture.capture_override else view.get("photo", {})
 
-func _apply_camera_transform() -> void:
-	if _camera_mode == "walk" and _transition.is_empty():
-		camera.global_position = _walk_pos
-		camera.rotation = Vector3(_pitch, _yaw, 0.0)
-	else:
-		camera.global_position = _orbit_pos
-		if _orbit_pos.distance_to(_orbit_target) > 0.01:
-			camera.look_at(_orbit_target, Vector3.UP)
-	var photo_active: bool = bool(view.get("photoMode", false)) or _capture_override
-	var photo: Dictionary = _capture_photo if _capture_override else view.get("photo", {})
-	camera.fov = float(photo.get("fov", 50.0)) if photo_active else _cam_fov
+func photo_busy() -> bool:
+	return _capture.busy
+
+func pick_at(screen_pos: Vector2) -> void:
+	_pick(screen_pos)
+
+func cancel_reveal_silently() -> void:
+	## Used when another camera move takes over mid-reveal: the sweep stops where it is.
+	_section_cut.cancel()
+
+func _refresh_capture_state() -> void:
+	_apply_view_settings()
+	_apply_layer_state()
+
+func _on_photo_exported(result: Dictionary) -> void:
+	photo_exported.emit(result)
+
+# ---------------------------------------------------------------------------
+# Camera: public API (the controllers live in camera_rig.gd)
+# ---------------------------------------------------------------------------
 
 func apply_camera_pose(pose: Dictionary, duration: float = 0.0, immediate: bool = false, mode: String = "orbit", bookmark_id: String = "") -> void:
 	if pose.is_empty():
 		return
-	var pos_arr: Array = pose.get("position", [0.0, 2.0, 8.0])
-	var tgt_arr: Array = pose.get("target", [0.0, 1.5, 0.0])
-	var to_pos := Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
-	var to_target := Vector3(float(tgt_arr[0]), float(tgt_arr[1]), float(tgt_arr[2]))
-	var to_fov: float = float(pose.get("fov", 50.0))
-	var target_mode := mode if mode in ["orbit", "walk"] else "orbit"
-	if _reveal_active:
-		_reveal_active = false
-	if bool(view.get("reducedMotion", false)):
-		duration = 0.0
-	if not bookmark_id.is_empty():
-		_orbit_target = to_target
-	if duration <= 0.02 or immediate:
-		_transition = {}
-		_ignore_mode_signal = true
-		_camera_mode = target_mode
-		if _camera_mode == "orbit" and AppState.view.get("cameraMode", "") != "orbit":
-			AppState.set_view({"cameraMode": "orbit"})
-		elif _camera_mode == "walk" and AppState.view.get("cameraMode", "") != "walk":
-			AppState.set_view({"cameraMode": "walk"})
-		_ignore_mode_signal = false
-		_orbit_pos = to_pos
-		_orbit_target = to_target
-		_cam_fov = to_fov
-		_walk_pos = to_pos
-		var dir := to_target - to_pos
-		if dir.length() > 0.001:
-			_yaw = atan2(-dir.x, -dir.z)
-			_pitch = asin(clampf(dir.normalized().y, -0.999, 0.999))
-		_apply_camera_transform()
-		_emit_camera_moved()
-		return
-	# Smooth scripted transition from wherever the camera is right now.
-	_transition = {
-		"t": 0.0, "dur": maxf(0.05, duration),
-		"from_pos": camera.global_position, "from_target": camera.global_position - camera.global_transform.basis.z * 4.0, "from_fov": camera.fov,
-		"to_pos": to_pos, "to_target": to_target, "to_fov": to_fov, "mode": target_mode,
-	}
-	_ignore_mode_signal = true
-	if AppState.view.get("cameraMode", "") != target_mode:
-		AppState.set_view({"cameraMode": target_mode})
-	_ignore_mode_signal = false
-	_camera_mode = target_mode
-	_dragging = 0
-
-func _update_transition(delta: float) -> void:
-	if _transition.is_empty():
-		return
-	_transition["t"] = float(_transition["t"]) + delta
-	var p: float = clampf(float(_transition["t"]) / float(_transition["dur"]), 0.0, 1.0)
-	var e: float = p * p * p * (p * (p * 6.0 - 15.0) + 10.0) if not bool(view.get("reducedMotion", false)) else p
-	var pos: Vector3 = (_transition["from_pos"] as Vector3).lerp(_transition["to_pos"], e)
-	var tgt: Vector3 = (_transition["from_target"] as Vector3).lerp(_transition["to_target"], e)
-	var fov: float = lerpf(float(_transition["from_fov"]), float(_transition["to_fov"]), e)
-	camera.global_position = pos
-	if pos.distance_to(tgt) > 0.01:
-		camera.look_at(tgt, Vector3.UP)
-	camera.fov = fov if not (bool(view.get("photoMode", false)) or _capture_override) else camera.fov
-	if p >= 1.0:
-		var mode: String = str(_transition.get("mode", "orbit"))
-		var end_pos: Vector3 = _transition.get("to_pos", pos)
-		var end_tgt: Vector3 = _transition.get("to_target", tgt)
-		var end_fov: float = float(_transition.get("to_fov", fov))
-		_transition = {}
-		_camera_mode = mode
-		_orbit_pos = end_pos
-		_orbit_target = end_tgt
-		_orbit_fov = end_fov
-		_cam_fov = end_fov
-		_walk_pos = end_pos
-		var dir := end_tgt - end_pos
-		if dir.length() > 0.001:
-			_yaw = atan2(-dir.x, -dir.z)
-			_pitch = asin(clampf(dir.normalized().y, -0.999, 0.999))
-		_apply_camera_transform()
-		_emit_camera_moved()
-
-func _emit_camera_moved() -> void:
-	var now := Time.get_ticks_msec()
-	if now - _last_emitted_cam_ms < 80:
-		return
-	_last_emitted_cam_ms = now
-	camera_moved.emit(get_camera_pose())
+	_rig.apply_pose(pose, duration, immediate, mode, bookmark_id)
 
 func get_camera_pose() -> Dictionary:
-	var pos := camera.global_position
-	var fwd := -camera.global_transform.basis.z
-	var tgt := pos + fwd * 4.0
-	return {"position": Schema.arr3(pos), "target": Schema.arr3(tgt), "fov": camera.fov, "mode": _camera_mode}
+	return _rig.get_camera_pose()
 
 func set_input_enabled(enabled: bool) -> void:
 	input_enabled = enabled
 	if not enabled:
-		_dragging = 0
+		_rig.dragging = 0
+
+# ---------------------------------------------------------------------------
+# Cutaway reveal (the sweep state lives in section_cut.gd)
+# ---------------------------------------------------------------------------
+
+func _update_reveal(delta: float) -> void:
+	var done: bool = _section_cut.tick(delta)
+	_apply_layer_state()
+	if done:
+		AppState.set_build({"section": {"enabled": true, "axis": "x", "position": _section_cut.to_pos, "pinned": true, "reveal": 1.0}})
+		AppState.finish_reveal()
+		cutaway_finished.emit()
+
+func start_cutaway_reveal(duration: float = 5.0, from_pos: float = 9.5, to_pos: float = -1.2) -> void:
+	_section_cut.start(duration, from_pos, to_pos, bool(view.get("reducedMotion", false)))
+	_rig.transition = {}
+	_rig.dragging = 0
+	# Commit the camera pose exactly where it is and keep it fixed for the shot.
+	_rig.freeze_for_reveal()
+	_apply_layer_state()
+	if _section_cut.t >= _section_cut.dur:
+		_update_reveal(0.0)
+
+func stop_cutaway_reveal() -> void:
+	if not _section_cut.active:
+		return
+	_section_cut.cancel()
+	AppState.set_build({"section": {"enabled": true, "axis": "x", "position": _section_cut.pos, "pinned": true, "reveal": smoothstep(0.36, 0.8, _section_cut.progress())}})
+	AppState.finish_reveal()
+	_apply_layer_state()
+
+func is_reveal_playing() -> bool:
+	return _section_cut.active
 
 # ---------------------------------------------------------------------------
 # Frame update: preview throttle, transitions, reveal, walking, stats
@@ -703,186 +684,19 @@ func _process(delta: float) -> void:
 				_preview_active = true
 			_rebuild_house(preview_project, true)
 			_apply_view_settings()
-	if not _transition.is_empty():
-		_update_transition(delta)
-	elif _reveal_active:
+	if not _rig.transition.is_empty():
+		_rig.update_transition(delta)
+	elif _section_cut.active:
 		_update_reveal(delta)
-	elif _camera_mode == "walk":
-		_update_walk(delta)
-
-func _update_reveal(delta: float) -> void:
-	_reveal_t = minf(_reveal_dur, _reveal_t + delta)
-	var p: float = clampf(_reveal_t / maxf(0.01, _reveal_dur), 0.0, 1.0)
-	var e: float = p * p * (3.0 - 2.0 * p)
-	_reveal_pos = lerpf(_reveal_from, _reveal_to, e)
-	_apply_layer_state()
-	if p >= 1.0:
-		_reveal_active = false
-		_reveal_pos = _reveal_to
-		_apply_layer_state()
-		AppState.set_build({"section": {"enabled": true, "axis": "x", "position": _reveal_to, "pinned": true, "reveal": 1.0}})
-		AppState.finish_reveal()
-		cutaway_finished.emit()
-
-func start_cutaway_reveal(duration: float = 5.0, from_pos: float = 9.5, to_pos: float = -1.2) -> void:
-	_reveal_active = true
-	_reveal_t = 0.0
-	_reveal_dur = maxf(0.1, duration)
-	_reveal_from = from_pos
-	_reveal_to = to_pos
-	_reveal_pos = from_pos
-	_transition = {}
-	_dragging = 0
-	# Commit the camera pose exactly where it is and keep it fixed for the shot.
-	_camera_mode = "orbit"
-	_orbit_pos = camera.global_position
-	_orbit_target = _orbit_pos - camera.global_transform.basis.z * 4.0
-	_cam_fov = camera.fov
-	if bool(view.get("reducedMotion", false)):
-		_reveal_t = _reveal_dur
-	_apply_layer_state()
-	if _reveal_t >= _reveal_dur:
-		_update_reveal(0.0)
-
-func stop_cutaway_reveal() -> void:
-	if not _reveal_active:
-		return
-	_reveal_active = false
-	AppState.set_build({"section": {"enabled": true, "axis": "x", "position": _reveal_pos, "pinned": true, "reveal": smoothstep(0.36, 0.8, clampf(_reveal_t / maxf(0.01, _reveal_dur), 0.0, 1.0))}})
-	AppState.finish_reveal()
-	_apply_layer_state()
-
-func is_reveal_playing() -> bool:
-	return _reveal_active
-
-func _update_walk(delta: float) -> void:
-	if not input_enabled or _photo_busy or bool(view.get("photoMode", false)):
-		return
-	if workspace == "plan" or collision_world.is_empty():
-		return
-	var fwd_in := (1.0 if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) else 0.0)
-	var strafe_in := (1.0 if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
-	if absf(fwd_in) < 0.01 and absf(strafe_in) < 0.01:
-		return
-	var speed: float = 1.6 * float(view.get("moveSpeed", 1.0))
-	if Input.is_key_pressed(KEY_SHIFT):
-		speed *= 1.7
-	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
-	var wish := fwd * fwd_in + right * strafe_in
-	if wish.length() > 0.001:
-		wish = wish.normalized() * speed * delta
-	var cur := Vector2(_walk_pos.x, _walk_pos.z)
-	var nxt: Vector2 = Collision.resolve_move(collision_world, cur, Vector2(wish.x, wish.z), 0.24)
-	var floor_y: float = Collision.floor_height_at(collision_world, nxt)
-	var target_y: float = floor_y + Schema.EYE_HEIGHT
-	var new_y: float = lerpf(_walk_pos.y, target_y, 1.0 - exp(-9.0 * delta))
-	_walk_pos = Vector3(nxt.x, new_y, nxt.y)
-	_apply_camera_transform()
-	_emit_camera_moved()
+	elif _rig.mode == "walk":
+		_rig.update_walk(delta)
 
 # ---------------------------------------------------------------------------
 # Input: orbit, walk look, pan, zoom and picking
 # ---------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	if not input_enabled or _photo_busy:
-		return
-	if event is InputEventMouseButton:
-		var mb: InputEventMouseButton = event
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			if _camera_mode == "orbit" and _transition.is_empty() and not _reveal_active:
-				var off := _orbit_pos - _orbit_target
-				var dist: float = clampf(off.length() * 0.89, 0.6, 46.0)
-				_orbit_pos = _orbit_target + off.normalized() * dist
-				_apply_camera_transform()
-				_emit_camera_moved()
-			accept_event()
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			if _camera_mode == "orbit" and _transition.is_empty() and not _reveal_active:
-				var off2 := _orbit_pos - _orbit_target
-				var dist2: float = clampf(off2.length() * 1.12, 0.6, 46.0)
-				_orbit_pos = _orbit_target + off2.normalized() * dist2
-				_apply_camera_transform()
-				_emit_camera_moved()
-			accept_event()
-		elif mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				if _reveal_active:
-					accept_event()
-					return
-				if not _transition.is_empty():
-					_cancel_transition_for_input()
-				_dragging = 1
-				_drag_moved = false
-				_last_mouse = mb.position
-			else:
-				if _dragging == 1 and not _drag_moved:
-					_pick(mb.position)
-				_dragging = 0
-			accept_event()
-		elif mb.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
-			if mb.pressed:
-				if not _transition.is_empty():
-					_cancel_transition_for_input()
-				_dragging = 2
-				_drag_moved = false
-				_last_mouse = mb.position
-			else:
-				_dragging = 0
-			accept_event()
-	elif event is InputEventMouseMotion and _dragging > 0:
-		var mm: InputEventMouseMotion = event
-		var rel: Vector2 = mm.relative
-		if rel.length() > 1.5:
-			_drag_moved = true
-		if _camera_mode == "walk" and _dragging == 1:
-			_yaw -= rel.x * 0.0042
-			_pitch = clampf(_pitch - rel.y * 0.0034, -1.25, 1.25)
-			_apply_camera_transform()
-			_emit_camera_moved()
-		elif _dragging == 1:
-			var off := _orbit_pos - _orbit_target
-			var dist: float = maxf(0.4, off.length())
-			# Yaw around world up, then pitch around the camera's right axis.
-			var yaw := -rel.x * 0.0052
-			off = off.rotated(Vector3.UP, yaw)
-			var right := off.cross(Vector3.UP).normalized()
-			if right.length() > 0.01:
-				var pitch := clampf(-rel.y * 0.0042, -1.2, 1.2)
-				var cand := off.rotated(right, pitch)
-				if cand.y > 0.12 and cand.y < dist * 0.98:
-					off = cand
-			_orbit_pos = _orbit_target + off.normalized() * dist
-			_apply_camera_transform()
-			_emit_camera_moved()
-		elif _dragging == 2:
-			var basis := camera.global_transform.basis
-			var right_v := basis.x
-			var up_v := basis.y
-			var factor: float = maxf(1.5, _orbit_pos.distance_to(_orbit_target)) * 0.0015
-			var pan := (-right_v * rel.x + up_v * rel.y) * factor
-			if _camera_mode == "walk":
-				_walk_pos += pan
-				_walk_pos.y = clampf(_walk_pos.y, 0.7, 6.0)
-			else:
-				_orbit_target += pan
-				_orbit_pos += pan
-			_apply_camera_transform()
-			_emit_camera_moved()
-		accept_event()
-
-func _cancel_transition_for_input() -> void:
-	if _transition.is_empty():
-		return
-	var mode: String = str(_transition.get("mode", "orbit"))
-	_transition = {}
-	_camera_mode = mode
-	if mode == "walk":
-		_sync_walk_from_camera()
-		_cam_fov = camera.fov
-	else:
-		_sync_orbit_from_camera()
+	_rig.handle_input(event)
 
 func _ray_aabb(origin: Vector3, dir: Vector3, box: AABB) -> float:
 	var tmin := -INF
@@ -910,6 +724,18 @@ func _ray_aabb(origin: Vector3, dir: Vector3, box: AABB) -> float:
 		return -1.0
 	return tmin if tmin > 0.0 else tmax
 
+func _mesh_pick_box(m: Node) -> AABB:
+	## Local-space AABB of a pickable mesh. Works for single meshes and MultiMesh batches.
+	if m is MeshInstance3D:
+		var mi := m as MeshInstance3D
+		if mi.mesh != null:
+			return mi.mesh.get_aabb().grow(0.01)
+	elif m is MultiMeshInstance3D:
+		var mmi := m as MultiMeshInstance3D
+		if mmi.multimesh != null:
+			return mmi.multimesh.get_aabb().grow(0.01)
+	return AABB()
+
 func _pick(screen_pos: Vector2) -> void:
 	if camera == null:
 		return
@@ -919,23 +745,26 @@ func _pick(screen_pos: Vector2) -> void:
 		return
 	dir = dir.normalized()
 	var best_t := INF
-	var best_mesh: Node = null
+	var best_mesh: Node3D = null
 	var pickable_only: bool = workspace != "build"
 	for m in house_meshes:
 		if not is_instance_valid(m) or not m.visible:
 			continue
 		if pickable_only and not bool(m.get_meta("hw_pickable", false)):
 			continue
-		var mi := m as MeshInstance3D
-		if mi == null or mi.mesh == null:
+		var gi := m as Node3D
+		if gi == null:
 			continue
-		var inv: Transform3D = mi.global_transform.affine_inverse()
+		var box: AABB = _mesh_pick_box(m)
+		if box.size == Vector3.ZERO:
+			continue
+		var inv: Transform3D = gi.global_transform.affine_inverse()
 		var lo: Vector3 = inv * origin
 		var ld: Vector3 = inv.basis * dir
-		var t: float = _ray_aabb(lo, ld, mi.mesh.get_aabb().grow(0.01))
+		var t: float = _ray_aabb(lo, ld, box)
 		if t > 0.0 and t < best_t:
 			best_t = t
-			best_mesh = mi
+			best_mesh = gi
 	if best_mesh == null:
 		if workspace != "build":
 			AppState.clear_selection()
@@ -1021,80 +850,15 @@ func get_render_info() -> Dictionary:
 		"mesh_count": house_meshes.size() + env_meshes.size(),
 		"tree_count": int(env_result.get("tree_count", 0)),
 		"missing_parts": missing_parts.duplicate(),
+		"rebuilt": house_result.get("rebuilt", []),
 	}
 
 # ---------------------------------------------------------------------------
-# Verified PNG capture (Photo Mode). The 3D SubViewport is rendered at the exact
-# requested resolution, captured without any UI, verified, saved and restored.
+# Photo capture: public API (the pipeline lives in capture_pipeline.gd)
 # ---------------------------------------------------------------------------
 
 static func _png_dimensions(abs_path: String) -> Dictionary:
-	var f := FileAccess.open(abs_path, FileAccess.READ)
-	if f == null:
-		return {"ok": false}
-	var bytes := f.get_buffer(24)
-	f.close()
-	if bytes.size() < 24:
-		return {"ok": false}
-	if bytes[0] != 0x89 or bytes[1] != 0x50 or bytes[2] != 0x4E or bytes[3] != 0x47:
-		return {"ok": false}
-	var w: int = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]
-	var h: int = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]
-	return {"ok": true, "width": w, "height": h}
+	return CaptureScript.png_dimensions(abs_path)
 
 func capture_photo(width: int, height: int, photo: Dictionary) -> Dictionary:
-	if _photo_busy:
-		return {"ok": false, "error": "A capture is already running."}
-	_photo_busy = true
-	_capture_override = true
-	_capture_photo = photo.duplicate(true)
-	var old_size := viewport.size
-	var old_stretch := container.stretch
-	container.stretch = false
-	viewport.size = Vector2i(width, height)
-	_apply_view_settings()
-	_apply_layer_state()
-	# Let the renderer settle at the target resolution with capture-quality settings.
-	for i in 3:
-		await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	var img: Image = viewport.get_texture().get_image()
-	var result: Dictionary = {"ok": false, "width": 0, "height": 0, "path": "", "renderer": "", "error": ""}
-	if img == null or img.is_empty():
-		result["error"] = "The renderer returned an empty frame."
-	else:
-		if img.get_format() != Image.FORMAT_RGB8 and img.get_format() != Image.FORMAT_RGBA8:
-			img.convert(Image.FORMAT_RGBA8)
-		var img_w := img.get_width()
-		var img_h := img.get_height()
-		var out_path := str(photo.get("savePath", ""))
-		if out_path == "":
-			var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
-			out_path = "user://exports/housewright-photo-%s.png" % stamp
-		var abs_path := ProjectSettings.globalize_path(out_path) if out_path.begins_with("user://") or out_path.begins_with("res://") else out_path
-		DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
-		var save_err := img.save_png(abs_path)
-		var png_info: Dictionary = _png_dimensions(abs_path) if save_err == OK else {"ok": false}
-		var dims_ok: bool = bool(png_info.get("ok", false)) and int(png_info.get("width", 0)) == width and int(png_info.get("height", 0)) == height and img_w == width and img_h == height
-		result["width"] = img_w
-		result["height"] = img_h
-		result["png_width"] = int(png_info.get("width", 0))
-		result["png_height"] = int(png_info.get("height", 0))
-		result["abs_path"] = abs_path
-		result["path"] = out_path
-		result["renderer"] = "%s %s · %s" % [RenderingServer.get_current_rendering_driver_name().capitalize(), RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name()]
-		result["verified"] = dims_ok and save_err == OK
-		result["ok"] = dims_ok and save_err == OK
-		if not bool(result["ok"]):
-			result["error"] = "PNG dimensions did not match the requested %d × %d." % [width, height]
-	# Restore the live view.
-	_capture_override = false
-	_capture_photo = {}
-	viewport.size = old_size
-	container.stretch = old_stretch
-	_photo_busy = false
-	_apply_view_settings()
-	_apply_layer_state()
-	if bool(result.get("ok", false)):
-		photo_exported.emit(result)
-	return result
+	return await _capture.capture_photo(width, height, photo)
