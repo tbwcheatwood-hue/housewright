@@ -4,7 +4,7 @@
 #   app files    -> ~/Applications/Housewright
 #   command      -> ~/.local/bin/housewright
 #   menu entry   -> ~/.local/share/applications/housewright.desktop
-#   icon         -> ~/.local/share/icons/hicolor/scalable/apps/housewright.svg
+#   icons        -> ~/.local/share/icons/hicolor/ (SVG + PNG at 32/48/64/128/256 px)
 #   desktop icon -> ~/Desktop/housewright.desktop
 #
 # The app folder stays outside hidden directories on purpose: the Godot snap
@@ -33,7 +33,8 @@ fi
 APP="${HOUSEWRIGHT_APP_DIR:-$HOME/Applications/Housewright}"
 BIN_DIR="$HOME/.local/bin"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+ICON_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
+ICON_DIR="$ICON_ROOT/scalable/apps"
 DESKTOP_SHORTCUT="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
 if [[ -z "$DESKTOP_SHORTCUT" || "$DESKTOP_SHORTCUT" == "$HOME" ]]; then
 	DESKTOP_SHORTCUT="$HOME/Desktop"
@@ -58,9 +59,19 @@ exec "$APP/scripts/housewright" "\$@"
 EOF
 chmod +x "$BIN_DIR/housewright"
 
-echo "== Installing icon and menu entry"
+echo "== Installing icons and menu entry"
 mkdir -p "$ICON_DIR" "$DESKTOP_DIR" "$DESKTOP_SHORTCUT"
 install -m 644 "$ROOT/assets/icons/housewright.svg" "$ICON_DIR/housewright.svg"
+for size in 32 48 64 128 256; do
+	if [[ ! -f "$ROOT/assets/icons/png/housewright-${size}.png" ]]; then
+		# Generate the PNG set on the fly if the repo copy is missing.
+		"${GODOT[@]}" --headless --path "$ROOT" -s res://scripts/make_icons.gd >/dev/null 2>&1 || true
+	fi
+	if [[ -f "$ROOT/assets/icons/png/housewright-${size}.png" ]]; then
+		mkdir -p "$ICON_ROOT/${size}x${size}/apps"
+		install -m 644 "$ROOT/assets/icons/png/housewright-${size}.png" "$ICON_ROOT/${size}x${size}/apps/housewright.png"
+	fi
+done
 
 write_desktop_file() {
 	cat > "$1" <<EOF
@@ -71,7 +82,7 @@ Name=Housewright
 GenericName=Cabin design studio
 Comment=Draw it. Walk it. See how it goes together.
 Exec=$BIN_DIR/housewright %F
-Icon=$ICON_DIR/housewright.svg
+Icon=housewright
 Terminal=false
 Categories=Graphics;
 Keywords=cabin;architecture;floorplan;3d;design;
@@ -89,6 +100,9 @@ fi
 if command -v update-desktop-database >/dev/null 2>&1; then
 	update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
 fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+	gtk-update-icon-cache -f -t "$ICON_ROOT" >/dev/null 2>&1 || true
+fi
 
 if command -v desktop-file-validate >/dev/null 2>&1; then
 	desktop-file-validate "$DESKTOP_DIR/housewright.desktop" || true
@@ -98,5 +112,6 @@ echo "Installed:"
 echo "  app     $APP"
 echo "  command $BIN_DIR/housewright"
 echo "  menu    $DESKTOP_DIR/housewright.desktop"
-echo "  icon    $DESKTOP_SHORTCUT/housewright.desktop"
+echo "  icons   $ICON_ROOT (theme name: housewright)"
+echo "  desktop $DESKTOP_SHORTCUT/housewright.desktop"
 echo "Start it from the desktop icon, the applications menu, or with: housewright"

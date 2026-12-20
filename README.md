@@ -155,7 +155,7 @@ The script needs no root rights and installs:
 | App files (copy of this repository without `.git` and docs/perf logs) | `~/Applications/Housewright` |
 | Command | `~/.local/bin/housewright` |
 | Applications-menu entry | `~/.local/share/applications/housewright.desktop` |
-| Icon | `~/.local/share/icons/hicolor/scalable/apps/housewright.svg` |
+| Icons | `~/.local/share/icons/hicolor/`: SVG in `scalable/apps/`, PNG at 32/48/64/128/256 px in `<size>x<size>/apps/`, installed as icon theme name `housewright` |
 | Desktop icon | `~/Desktop/housewright.desktop` |
 
 After installing, start Housewright from the desktop icon, the applications menu, or the command
@@ -424,6 +424,7 @@ scripts (below), not by the headless suite.
 | `scripts/housewright` | Launcher: finds Godot 4.8 and opens the project in this checkout. Extra arguments after `--` go to the app (`--skip-tour`, `--tour`). |
 | `scripts/smoke_test.sh` | Refresh imports and run the headless test suite. |
 | `scripts/export_demo.gd` | Writes the built-in cabin to `projects/woodland-cabin.housewright.json` and checks that it parses back. Run with `godot --headless --path . -s res://scripts/export_demo.gd`. |
+| `scripts/make_icons.gd` | Rasterizes the SVG app icon into the PNG set in `assets/icons/png/` (32 to 256 px). Run with `godot --headless --path . -s res://scripts/make_icons.gd`. |
 | `scripts/capture_shots.sh` + `capture_shots.gd` | Drives the real app fullscreen and writes the 12 PNGs in `docs/screenshots/` (expected on a 1920x1080 display). Needs a display: `DISPLAY=:0 scripts/capture_shots.sh`. |
 | `scripts/profile.sh` + `profile.gd` | Runs the render benchmark for all three presets at 1080p, 1440p and 4K and writes the JSON reports in `docs/perf/`. Needs a display and takes about 2–3 minutes: `DISPLAY=:0 scripts/profile.sh`. |
 | `packaging/linux/install.sh` | Installs the app, command, menu entry, icon and desktop icon for the current user. |
@@ -445,7 +446,7 @@ housewright/
 │   └── ui/                    main, top bar, plan workspace, walkthrough panel, build panel, UI kit
 ├── assets/
 │   ├── fonts/                 DM Serif Display and Lato with their licence files
-│   └── icons/                 app icon
+│   └── icons/                 app icon (SVG source + PNG set in png/)
 ├── projects/                  exported demo project (woodland-cabin.housewright.json)
 ├── tests/                     headless test runner and five test files
 ├── scripts/                   launcher, tests, demo export, screenshots, benchmark
