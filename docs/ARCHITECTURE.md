@@ -63,7 +63,15 @@ Key project fields:
 - `underlays[]`: `{id, name, levelId, path, position:[x,z], size:[w,h], rotation, opacity, locked, calibrated?, scale?, origin?}`.
   `position` is the image top-left corner in plan metres. Imported images are copied to
   `user://underlays/`.
-- `site`, `displayUnits`, `defaultCameraId`, `planCameraId` as before.
+- `site`, `displayUnits`, `defaultCameraId`, `planCameraId` as before. `site.lot` (optional
+  `{width_ft, depth_ft, front_ft, rear_ft, side_ft}`) lets the plan renderer draw dashed lot and
+  setback markers plus a north arrow (used by `blank-custom-lot`).
+- `materialTheme` (one of `woodland_timber`, `craftsman_warm`, `modern_farmhouse`, `mid_century`,
+  `desert_hacienda`, `barndominium_industrial`, `urban_brick`) and `environmentPreset` (one of
+  `woodland`, `suburban_lawn`, `alpine_ridge`, `desert_mesa`, `coastal_meadow`, `urban_lot`) are
+  optional top-level metadata. Themes are a render-time palette overlay in `HWMats` (project JSON
+  keeps base `HWAssets` material IDs); `HWEnvironment` reads the preset and falls back to
+  `woodland`. Unknown values fall back safely.
 - Scene graph: `_preview_mode`, `displayUnits` etc. are never stored as project truth.
 
 ## State (AppState) and commands
@@ -269,6 +277,55 @@ state are never written into the saved project document.
   AI: Trace underlay), and the `MCP off` / `MCP on :<port>` status pill.
 - `uikit.gd`: tokens and helpers; all panels are pure-code and styled with UIKit.
 
+## Template library and House Library gallery
+
+- `projects/catalog.json`: `{catalogVersion: 1, templates: [{id, name, style, tagline, file,
+  thumbnail, area_sqft, bedrooms, bathrooms, stories, footprint_label, environment_preset,
+  material_theme, featured_cameras, tags}]}`. 13 entries: 12 houses (including the demo
+  `woodland-cabin`, kept as schema v1 on disk for migration coverage) plus `blank-custom-lot`.
+  `area_sqft` is the computed interior room area. Tags include the gallery filter tokens
+  (`Single-Story`, `Multi-Level`, `Modern`, `Traditional`, `Compact / ADU`, `Shop & Garage`,
+  `Custom / Blank`).
+- `src/core/project_catalog.gd` (`HWProjectCatalog`): `load_catalog()`, `entries()`, `find(id)`,
+  `find_by_file(path)`, `default_id()`, `is_bundled_path(path)`, `user_templates_dir()`,
+  `list_user_templates()`, `template_meta_from_project(project, path)`, `slug(text)`.
+  `src/core/project_io.gd` adds `save_user_template(project, name)` and `user_template_path(name)`;
+  `backup_path()` refuses `res://` so loading bundled files never writes into the app folder.
+- `AppState.open_template(template_id_or_path, opts)` loads a bundled template as a dirty-tracked
+  editable working copy: `file_path` points under `user://projects/`, `dirty = true`, undo/redo,
+  selection, preview and camera state are reset. `opts`: `workspace` (`plan|walkthrough|build`),
+  `preview_walkthrough`, `defer_camera`. `save_as_custom_template(name)` writes the current
+  project to `user://templates/<slug>.housewright.json` without touching `file_path`/`dirty`.
+- `src/ui/template_gallery.gd` (`HWTemplateGallery`): full-rect overlay above the top bar with a
+  paper panel, responsive card grid (thumbnails from `res://assets/thumbnails/<id>.png`, fallback
+  initials tile), filter pills, live search, "My Saved Templates" from `user://templates/`, and
+  "Save Current as Template…". Signals `closed`, `template_opened(id)`. API: `open_gallery()`,
+  `close_gallery()`, `refresh()`, `is_open()`. Opening a card calls `AppState.open_template(id)`
+  or the walkthrough-preview option. `HWTopBar` emits `library_requested` from the "Library / New
+  House" button and the menu; `main.gd` opens the gallery on normal startup, toggles it with
+  `Ctrl+Shift+O`, closes it with Esc, and keeps `--skip-tour` overlay-free for automation.
+- Material themes (`src/scene/materials.gd`): `THEMES` overrides base material ids per theme and
+  adds procedural patterns (`clapboard`, `shingle`, `board_batten`, `brick`, `terrazzo`,
+  `tile_floor`, `tile_roof`, `steel_rib`, `stucco`, `walnut_panel`). `HWMats.set_theme(id)`,
+  `current_theme()`, `theme_ids()`, `has_theme(id)`, `material_def_for(id, theme_id)`;
+  `scene_view._rebuild_house`/`_rebuild_env` call `set_theme` from `project.materialTheme`.
+- Site presets (`src/scene/environment.gd`): `preset_ids()`, `has_preset(id)`, `preset_of(project)`.
+  `woodland` is unchanged; `suburban_lawn`, `alpine_ridge`, `desert_mesa`, `coastal_meadow` and
+  `urban_lot` build their own terrain, vegetation, driveways/street/massing cues with site-only
+  materials. Subtle sky/fog tweaks for alpine/desert/coastal happen in `apply_view_extras` only
+  when solar is not applied.
+- Procedural furniture (`src/art/furniture.gd`): 48 known types in `HWFurniture.KNOWN_TYPES`,
+  `has_type(id)`, `known_types()`. New fixtures include `garage-door`, `workbench`, `tool-cabinet`,
+  `utility-sink`, `washer`, `dryer`, `sectional-sofa`, `media-console`, `fireplace`, `barstool`,
+  `dining-bench`, `king-bed`, `twin-bed`, `bunk-bed`, `closet-shelving`, `double-vanity`,
+  `freestanding-tub`, `shower`, `porch-column`, `patio-dining`, `firepit`, `pergola`. Unknown
+  types build a visible neutral placeholder box.
+- Template authoring workflow: deterministic Python generators in `scripts/generators/` write
+  `projects/<id>.housewright.json`; `scripts/validate_projects.gd` (headless) validates bundled
+  templates (`--only=id,id` or `--file=res://...`); `scripts/render_thumbnails.sh` (+ `.gd`) renders
+  the 800×500 thumbnails with the real renderer (needs a display). Contract and fixture list:
+  `docs/TEMPLATE_AUTHORING.md`.
+
 ## Local MCP / JSON-RPC server (`HWMCPPServer`)
 
 - Off by default. `start(port := 8765)` / `stop()` / `is_running()` / `port()` / `last_error()` /
@@ -301,7 +358,7 @@ state are never written into the saved project document.
 
 ## Tests and verification
 
-Headless suite: **506 checks in 11 files**, run by `tests/run_tests.gd` (auto-discovers
+Headless suite: **701 checks in 12 files**, run by `tests/run_tests.gd` (auto-discovers
 `tests/test_*.gd`, runs deferred after the first frame so the `AppState` autoload exists):
 
 | File | Checks | Covers |
@@ -317,6 +374,7 @@ Headless suite: **506 checks in 11 files**, run by `tests/run_tests.gd` (auto-di
 | `test_project_io.gd` | 33 | load/save, migration, backups, missing assets |
 | `test_mep_clash.gd` | 29 | MEP sub-layers, MEP builder tags, electrical summary, clash rules, MEP takeoff |
 | `test_cabin_builder.gd` | 21 | builder layers, preview, placeholders, roof flag, bounds |
+| `test_templates.gd` | 195 | catalog structure, all 13 templates (load, geometry, furniture, builder, walkthrough spawns, takeoff, IRC, clashes), AppState.open_template/edit-copy behavior, gallery/topbar contract |
 
 ```bash
 /snap/bin/godot-4 --headless --path . --import

@@ -15,6 +15,8 @@ static func build() -> Dictionary:
 		"description": "An original cedar-clad cabin on a wooded lot. A dark standing-seam gable roof shelters an open kitchen and living room, with a broad deck facing the trees.",
 		"displayUnits": "imperial",
 		"builtIn": true,
+		"materialTheme": "woodland_timber",
+		"environmentPreset": "woodland",
 		"levels": HWSchema.default_levels(),
 		"stairs": [],
 		"mepNodes": [],

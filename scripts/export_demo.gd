@@ -1,8 +1,11 @@
 extends SceneTree
-## Writes the built-in Woodland Cabin project to projects/woodland-cabin.housewright.json.
-## Run: godot --headless --path . -s res://scripts/export_demo.gd
+## Writes the built-in demo cabin (HWCabin.build) to its bundled project file.
+## The output path comes from projects/catalog.json (the entry matching the project id, else the
+## catalog's default template). Run: godot --headless --path . -s res://scripts/export_demo.gd
+## Optional user arg: --out=/absolute/or/res/path.housewright.json
 
 const Cabin = preload("res://src/core/cabin.gd")
+const Catalog = preload("res://src/core/project_catalog.gd")
 const Geometry = preload("res://src/core/geometry.gd")
 const Schema = preload("res://src/core/schema.gd")
 
@@ -13,7 +16,14 @@ func _init() -> void:
 		printerr("Demo project has validation errors: ", Geometry.errors_text(errors))
 		quit(1)
 		return
-	var out_abs := ProjectSettings.globalize_path("res://projects/woodland-cabin.housewright.json")
+	var entry: Dictionary = Catalog.find(str(p.get("id", "")))
+	var out_path := str(entry.get("file", ""))
+	if out_path == "":
+		out_path = "res://projects/%s.housewright.json" % Catalog.default_id()
+	for arg in OS.get_cmdline_user_args():
+		if str(arg).begins_with("--out="):
+			out_path = str(arg).trim_prefix("--out=")
+	var out_abs := ProjectSettings.globalize_path(out_path) if out_path.begins_with("res://") or out_path.begins_with("user://") else out_path
 	DirAccess.make_dir_recursive_absolute(out_abs.get_base_dir())
 	var f := FileAccess.open(out_abs, FileAccess.WRITE)
 	if f == null:

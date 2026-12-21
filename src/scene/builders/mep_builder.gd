@@ -58,7 +58,9 @@ static func build(container: Node3D, project: Dictionary, level_id: String, leve
 		return {"members": members, "missing": missing}
 	var fy: float = Schema.level_elevation_m(level)
 	var ceiling_m: float = Schema.level_ceiling_m(level)
-	if level_id == Schema.first_level_id(project):
+	# The v1 illustrative service routes belong to the bundled woodland demo only; other
+	# templates draw just their explicit MEP nodes and runs.
+	if str(project.get("id", "")) == "woodland-cabin" and level_id == Schema.first_level_id(project):
 		_build_illustrative(container, project, fy)
 	for n_v in project.get("mepNodes", []):
 		if not (n_v is Dictionary):

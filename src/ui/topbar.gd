@@ -4,6 +4,7 @@ class_name HWTopBar
 ## All actions go through AppState or HWProjectIO; the bar never edits geometry itself.
 
 signal replay_tour_requested
+signal library_requested
 
 const Schema = preload("res://src/core/schema.gd")
 const UIKit = preload("res://src/ui/uikit.gd")
@@ -164,6 +165,11 @@ func _build() -> void:
 		tabs.add_child(b)
 		_tab_btns[id] = b
 	row.add_child(tabs)
+	row.add_child(UIKit.spacer(false, false, Vector2(6, 0)))
+	var library_btn := UIKit.button("Library / New House", "accent", "xs", 11)
+	library_btn.tooltip_text = "Open the house library and template gallery  (Ctrl+Shift+O)"
+	library_btn.pressed.connect(func() -> void: library_requested.emit())
+	row.add_child(library_btn)
 	row.add_child(UIKit.spacer())
 
 	_undo_btn = UIKit.compact_button("Undo", false, true, 66, 12)
@@ -214,6 +220,7 @@ func _build() -> void:
 		["item", "save_as", "Save As…"],
 		["item", "open", "Open…"],
 		["item", "open_cabin", "Open Demo Cabin"],
+		["item", "library", "House Library…"],
 		["item", "replay_tour", "Replay Tour"],
 		["item", "help", "Help & Controls"],
 		["item", "credits", "Credits"],
@@ -448,6 +455,8 @@ func _on_menu_item(id: String) -> void:
 			open_dialog()
 		"open_cabin":
 			open_demo()
+		"library":
+			library_requested.emit()
 		"replay_tour":
 			replay_tour_requested.emit()
 		"help":

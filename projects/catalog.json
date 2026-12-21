@@ -1,0 +1,337 @@
+{
+  "catalogVersion": 1,
+  "templates": [
+    {
+      "id": "woodland-cabin",
+      "name": "Woodland Cabin",
+      "style": "Timber Cabin",
+      "tagline": "Cedar-clad cabin on a wooded lot with a broad deck facing the trees",
+      "file": "res://projects/woodland-cabin.housewright.json",
+      "thumbnail": "res://assets/thumbnails/woodland-cabin.png",
+      "area_sqft": 1035,
+      "bedrooms": 2,
+      "bathrooms": 1,
+      "stories": 1,
+      "footprint_label": "43 × 26 ft",
+      "environment_preset": "woodland",
+      "material_theme": "woodland_timber",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Cabin",
+        "Woodland"
+      ]
+    },
+    {
+      "id": "craftsman-bungalow",
+      "name": "Craftsman Bungalow",
+      "style": "Craftsman",
+      "tagline": "Deep-porch bungalow with a stone hearth, formal dining and a private primary suite",
+      "file": "res://projects/craftsman-bungalow.housewright.json",
+      "thumbnail": "res://assets/thumbnails/craftsman-bungalow.png",
+      "area_sqft": 1710,
+      "bedrooms": 3,
+      "bathrooms": 2,
+      "stories": 1,
+      "footprint_label": "60 × 32 ft",
+      "environment_preset": "suburban_lawn",
+      "material_theme": "craftsman_warm",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Traditional",
+        "Craftsman"
+      ]
+    },
+    {
+      "id": "modern-farmhouse",
+      "name": "Modern Farmhouse",
+      "style": "Modern Farmhouse",
+      "tagline": "Open great room, oversized island and a wrap-around porch",
+      "file": "res://projects/modern-farmhouse.housewright.json",
+      "thumbnail": "res://assets/thumbnails/modern-farmhouse.png",
+      "area_sqft": 2238,
+      "bedrooms": 3,
+      "bathrooms": 2.5,
+      "stories": 1,
+      "footprint_label": "74 × 34 ft",
+      "environment_preset": "coastal_meadow",
+      "material_theme": "modern_farmhouse",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Modern",
+        "Farmhouse"
+      ]
+    },
+    {
+      "id": "backyard-adu-casita",
+      "name": "Backyard ADU / Studio Casita",
+      "style": "Backyard ADU",
+      "tagline": "Compact casita with a galley kitchen and cedar deck",
+      "file": "res://projects/backyard-adu-casita.housewright.json",
+      "thumbnail": "res://assets/thumbnails/backyard-adu-casita.png",
+      "area_sqft": 577,
+      "bedrooms": 1,
+      "bathrooms": 1,
+      "stories": 1,
+      "footprint_label": "29 × 22 ft",
+      "environment_preset": "suburban_lawn",
+      "material_theme": "craftsman_warm",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Compact / ADU",
+        "Single-Story"
+      ]
+    },
+    {
+      "id": "desert-courtyard-ranch",
+      "name": "Desert Courtyard Ranch",
+      "style": "Desert Hacienda",
+      "tagline": "U-shaped ranch wrapping a shaded courtyard patio",
+      "file": "res://projects/desert-courtyard-ranch.housewright.json",
+      "thumbnail": "res://assets/thumbnails/desert-courtyard-ranch.png",
+      "area_sqft": 1875,
+      "bedrooms": 3,
+      "bathrooms": 2,
+      "stories": 1,
+      "footprint_label": "72 × 36 ft",
+      "environment_preset": "desert_mesa",
+      "material_theme": "desert_hacienda",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Traditional",
+        "Courtyard"
+      ]
+    },
+    {
+      "id": "split-level-garage",
+      "name": "Split-Level with Garage",
+      "style": "Split-Level",
+      "tagline": "Staggered split-level with attached two-car garage and elevated bedroom wing",
+      "file": "res://projects/split-level-garage.housewright.json",
+      "thumbnail": "res://assets/thumbnails/split-level-garage.png",
+      "area_sqft": 2306,
+      "bedrooms": 3,
+      "bathrooms": 2.5,
+      "stories": 2,
+      "footprint_label": "103 × 26 ft",
+      "environment_preset": "suburban_lawn",
+      "material_theme": "craftsman_warm",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Multi-Level",
+        "Traditional",
+        "Garage"
+      ]
+    },
+    {
+      "id": "barndominium-shop-house",
+      "name": "Barndominium / Shop House",
+      "style": "Barndominium",
+      "tagline": "Metal-clad living quarters with a two-bay shop under one roof",
+      "file": "res://projects/barndominium-shop-house.housewright.json",
+      "thumbnail": "res://assets/thumbnails/barndominium-shop-house.png",
+      "area_sqft": 2572,
+      "bedrooms": 2,
+      "bathrooms": 2,
+      "stories": 1,
+      "footprint_label": "69 × 39 ft",
+      "environment_preset": "coastal_meadow",
+      "material_theme": "barndominium_industrial",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Shop & Garage",
+        "Industrial"
+      ]
+    },
+    {
+      "id": "traditional-family-colonial",
+      "name": "Traditional Family Home",
+      "style": "Colonial",
+      "tagline": "Symmetrical brick center-hall family home with study and rear patio",
+      "file": "res://projects/traditional-family-colonial.housewright.json",
+      "thumbnail": "res://assets/thumbnails/traditional-family-colonial.png",
+      "area_sqft": 2350,
+      "bedrooms": 4,
+      "bathrooms": 2.5,
+      "stories": 1,
+      "footprint_label": "79 × 36 ft",
+      "environment_preset": "suburban_lawn",
+      "material_theme": "urban_brick",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Traditional"
+      ]
+    },
+    {
+      "id": "narrow-urban-townhouse",
+      "name": "Narrow-Lot Urban Townhouse",
+      "style": "Urban Townhouse",
+      "tagline": "Long, narrow brick townhouse with tandem garage, home office and courtyard deck",
+      "file": "res://projects/narrow-urban-townhouse.housewright.json",
+      "thumbnail": "res://assets/thumbnails/narrow-urban-townhouse.png",
+      "area_sqft": 1594,
+      "bedrooms": 2,
+      "bathrooms": 2.5,
+      "stories": 1,
+      "footprint_label": "22 × 80 ft",
+      "environment_preset": "urban_lot",
+      "material_theme": "urban_brick",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Modern",
+        "Urban"
+      ]
+    },
+    {
+      "id": "mid-century-pavilion",
+      "name": "Mid-Century Modern Pavilion",
+      "style": "Mid-Century Modern",
+      "tagline": "Low horizontal pavilion with wide overhangs and a glass-walled courtyard",
+      "file": "res://projects/mid-century-pavilion.housewright.json",
+      "thumbnail": "res://assets/thumbnails/mid-century-pavilion.png",
+      "area_sqft": 1772,
+      "bedrooms": 2,
+      "bathrooms": 2,
+      "stories": 1,
+      "footprint_label": "62 × 46 ft",
+      "environment_preset": "desert_mesa",
+      "material_theme": "mid_century",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Modern"
+      ]
+    },
+    {
+      "id": "alpine-aframe-retreat",
+      "name": "Alpine A-Frame Retreat",
+      "style": "Alpine A-Frame",
+      "tagline": "Steep A-frame retreat with a gable-end glass wall and wood stove",
+      "file": "res://projects/alpine-aframe-retreat.housewright.json",
+      "thumbnail": "res://assets/thumbnails/alpine-aframe-retreat.png",
+      "area_sqft": 1247,
+      "bedrooms": 2,
+      "bathrooms": 1.5,
+      "stories": 1,
+      "footprint_label": "34 × 39 ft",
+      "environment_preset": "alpine_ridge",
+      "material_theme": "woodland_timber",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Compact / ADU",
+        "Alpine"
+      ]
+    },
+    {
+      "id": "coastal-l-glass-house",
+      "name": "Coastal L-Shaped Glass House",
+      "style": "Coastal Modern",
+      "tagline": "Panoramic corner glazing and a wrap-around deck on an L-shaped plan",
+      "file": "res://projects/coastal-l-glass-house.housewright.json",
+      "thumbnail": "res://assets/thumbnails/coastal-l-glass-house.png",
+      "area_sqft": 1969,
+      "bedrooms": 3,
+      "bathrooms": 2.5,
+      "stories": 1,
+      "footprint_label": "66 × 51 ft",
+      "environment_preset": "coastal_meadow",
+      "material_theme": "modern_farmhouse",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-kitchen",
+        "cam-living",
+        "cam-deck"
+      ],
+      "tags": [
+        "Single-Story",
+        "Modern",
+        "Coastal"
+      ]
+    },
+    {
+      "id": "blank-custom-lot",
+      "name": "Blank Custom Lot",
+      "style": "Blank Lot",
+      "tagline": "A clean graded lot with setback markers, ready for your own plan",
+      "file": "res://projects/blank-custom-lot.housewright.json",
+      "thumbnail": "res://assets/thumbnails/blank-custom-lot.png",
+      "area_sqft": 0,
+      "bedrooms": 0,
+      "bathrooms": 0,
+      "stories": 1,
+      "footprint_label": "60 × 120 ft lot",
+      "environment_preset": "suburban_lawn",
+      "material_theme": "craftsman_warm",
+      "featured_cameras": [
+        "cam-approach",
+        "cam-build",
+        "cam-plan"
+      ],
+      "tags": [
+        "Custom / Blank"
+      ]
+    }
+  ]
+}

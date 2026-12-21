@@ -17,6 +17,8 @@ const Schema = preload("res://src/core/schema.gd")
 const Assets = preload("res://src/core/assets.gd")
 const Geometry = preload("res://src/core/geometry.gd")
 const Cabin = preload("res://src/core/cabin.gd")
+const IO = preload("res://src/core/project_io.gd")
+const Catalog = preload("res://src/core/project_catalog.gd")
 
 const MAX_HISTORY := 80
 const PREFS_PATH := "user://settings.cfg"
@@ -92,6 +94,11 @@ func reset_to_demo(mark_dirty: bool = false) -> void:
 		state_changed.emit()
 
 func load_project(p: Dictionary, path: String = "", opts: Dictionary = {}) -> void:
+	_load_state(p, path, opts, false)
+
+func _load_state(p: Dictionary, path: String, opts: Dictionary, initial_dirty: bool) -> void:
+	## Shared load path for load_project() and open_template(): full teardown of session state,
+	## fresh build/view/ui state, a new project dictionary and a camera request reset.
 	var prev_workspace := workspace
 	project = _normalise(p.duplicate(true))
 	preview = {}
@@ -101,9 +108,11 @@ func load_project(p: Dictionary, path: String = "", opts: Dictionary = {}) -> vo
 	future = []
 	baseline_project = project.duplicate(true)
 	file_path = path
-	dirty = false
+	dirty = initial_dirty
 	selection = {"kind": "", "id": ""}
 	last_change = {}
+	camera_request = {}
+	_camera_nonce += 1
 	var keep_reduced := bool(view.get("reducedMotion", false))
 	var keep_tour_done := bool(ui.get("tourDone", false))
 	build = Schema.default_build()
@@ -111,9 +120,18 @@ func load_project(p: Dictionary, path: String = "", opts: Dictionary = {}) -> vo
 	view["reducedMotion"] = keep_reduced
 	ui = Schema.default_ui()
 	ui["tourDone"] = keep_tour_done
-	ui["activeBookmarkId"] = str(project.get("planCameraId", "cam-plan"))
+	var ws := str(opts.get("workspace", "plan"))
+	if bool(opts.get("preview_walkthrough", false)):
+		ws = "walkthrough"
+	if not ["plan", "walkthrough", "build"].has(ws):
+		ws = "plan"
+	workspace = ws
+	if workspace == "walkthrough":
+		view["cameraMode"] = "walk"
+		ui["activeBookmarkId"] = _walkthrough_camera_id()
+	else:
+		ui["activeBookmarkId"] = str(project.get("planCameraId", "cam-plan"))
 	ui["activeLevelId"] = Schema.first_level_id(project)
-	workspace = str(opts.get("workspace", "plan"))
 	_refresh_missing_assets()
 	_save_prefs()
 	project_changed.emit("load")
@@ -125,11 +143,93 @@ func load_project(p: Dictionary, path: String = "", opts: Dictionary = {}) -> vo
 		# listeners (plan overlay, 3D view, main) still need the transition signal.
 		workspace_changed.emit(workspace)
 	state_changed.emit()
-	if not opts.get("defer_camera", false):
+	if not bool(opts.get("defer_camera", false)):
 		call_deferred("_camera_after_load")
 
+func _walkthrough_camera_id() -> String:
+	## Camera used when jumping straight into the 3D walkthrough: the default camera if it is a
+	## walk camera, else the first walk camera, else the default camera.
+	var fallback := str(project.get("defaultCameraId", project.get("planCameraId", "cam-plan")))
+	var cam: Dictionary = Geometry.find_camera(project, fallback)
+	if not cam.is_empty() and str(cam.get("mode", "")) == "walk":
+		return fallback
+	for c in project.get("cameras", []):
+		if c is Dictionary and str((c as Dictionary).get("mode", "")) == "walk":
+			var cid := str((c as Dictionary).get("id", ""))
+			if cid != "":
+				return cid
+	return fallback
+
 func _camera_after_load() -> void:
-	focus_bookmark(str(project.get("planCameraId", "cam-plan")), {"immediate": true, "duration": 0.0, "lighting": false})
+	var walk_ws := workspace == "walkthrough"
+	var bookmark := _walkthrough_camera_id() if walk_ws else str(project.get("planCameraId", "cam-plan"))
+	focus_bookmark(bookmark, {
+		"immediate": true,
+		"duration": 0.0,
+		"lighting": walk_ws,
+		"apply_camera_mode": walk_ws,
+	})
+
+# ---------------------------------------------------------------------------
+# Template library
+# ---------------------------------------------------------------------------
+
+func open_template(template_id: String, opts: Dictionary = {}) -> Dictionary:
+	## Opens a bundled template (catalog id), a user template id, or a project file path.
+	## Bundled templates are read-only: they open as editable working copies whose file_path is
+	## under user://projects and whose dirty flag is set, so Save writes user storage only.
+	## opts: workspace ("plan"|"walkthrough"|"build"), preview_walkthrough (bool),
+	## defer_camera (bool). Returns {ok, project, path, source, bundled, dirty, message}.
+	var key := template_id.strip_edges()
+	var source_path := ""
+	var entry: Dictionary = Catalog.find(key)
+	if not entry.is_empty():
+		source_path = str(entry.get("file", ""))
+	elif key.begins_with("res://") or key.begins_with("user://") or key.begins_with("/"):
+		source_path = key
+	elif key != "":
+		for u in Catalog.list_user_templates():
+			if u is Dictionary and str((u as Dictionary).get("id", "")) == key:
+				entry = u
+				source_path = str(entry.get("file", ""))
+				break
+	if source_path == "":
+		return {"ok": false, "project": {}, "path": "", "source": "", "bundled": false, "dirty": false, "message": "That template was not found: %s." % key}
+	var res: Dictionary = IO.load_path(source_path)
+	if not bool(res.get("ok", false)):
+		return {"ok": false, "project": {}, "path": "", "source": source_path, "bundled": false, "dirty": false, "message": str(res.get("message", "Could not open that template."))}
+	var loaded: Dictionary = res.get("project", {})
+	var bundled := Catalog.is_bundled_path(source_path)
+	var save_path := source_path
+	if bundled:
+		# Non-destructive editing: save to the user projects folder, never into res://.
+		save_path = IO.default_save_path(loaded)
+	_load_state(loaded, save_path, opts, bundled)
+	var msg := "Opened %s" % str(entry.get("name", source_path.get_file()))
+	var missing: Array = res.get("missing", [])
+	if not missing.is_empty():
+		msg += " · %d missing asset reference(s) shown as placeholders" % missing.size()
+	return {
+		"ok": true,
+		"project": project,
+		"path": save_path,
+		"source": source_path,
+		"bundled": bundled,
+		"dirty": dirty,
+		"migrated": bool(res.get("migrated", false)),
+		"missing": missing,
+		"message": msg,
+	}
+
+func save_as_custom_template(template_name: String) -> Dictionary:
+	## Saves the current project as a custom template under user://templates. The current
+	## project's file_path and dirty state are left unchanged.
+	var res: Dictionary = IO.save_user_template(project, template_name)
+	if bool(res.get("ok", false)):
+		show_toast("success", "Saved custom template · %s" % str(res.get("path", "")).get_file())
+	else:
+		show_toast("error", str(res.get("message", "Could not save the custom template.")))
+	return res
 
 func _normalise(p: Dictionary) -> Dictionary:
 	## State-level normalisation: schema v2 structure (levels, levelId, entityType, new
@@ -139,6 +239,10 @@ func _normalise(p: Dictionary) -> Dictionary:
 		out["site"] = {"radius": 46.0, "treeCount": 120, "seed": 23, "clearingRadius": 11.6}
 	if str(out.get("displayUnits", "")) != "metric":
 		out["displayUnits"] = "imperial"
+	if str(out.get("materialTheme", "")).strip_edges() == "":
+		out["materialTheme"] = "woodland_timber"
+	if str(out.get("environmentPreset", "")).strip_edges() == "":
+		out["environmentPreset"] = "woodland"
 	if str(out.get("planCameraId", "")) == "" and not out["cameras"].is_empty():
 		out["planCameraId"] = str(out["cameras"][0].get("id", "cam-plan"))
 	if str(out.get("defaultCameraId", "")) == "" and not out["cameras"].is_empty():

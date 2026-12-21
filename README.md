@@ -95,7 +95,12 @@ structural design, or a set of building instructions. See [Scope and limits](#sc
   shafts and night fixtures create the mood. No external texture or model files are needed.
 - **Thread-safe, local, plain files.** No account, no cloud, no telemetry. Projects are plain
   `*.housewright.json` files and photos are PNG files on your disk.
-- **Tested and measured.** 506 headless checks in 11 test files, a real-app interaction check,
+- **House library.** 13 bundled house templates, from a craftsman bungalow and a timber A-frame
+  retreat to a barndominium shop house, a mid-century pavilion and a blank custom lot. Each has
+  its own material theme, site preset, furnished rooms, standard cameras and a rendered thumbnail.
+  Open the House Library from the top bar or with `Ctrl+Shift+O`, filter and search, open any
+  house as an editable copy, preview it straight in 3D, or save your own project as a template.
+- **Tested and measured.** 701 headless checks in 12 test files, a real-app interaction check,
   12 screenshots from the running app and nine measured render benchmark runs. Numbers and limits
   are in [Performance](#performance) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
@@ -198,9 +203,11 @@ Notes:
 
 ## First-run tour
 
-When no tour has been completed yet, Housewright opens a seven-step card sequence that lasts about
-a minute and a quarter. It auto-advances, and you can step with Back / Next, the left and right
-arrow keys, Enter for Next, or Esc to leave the tour.
+On a normal launch Housewright opens the **House Library** (template gallery) so you can resume the
+current project or pick any bundled house immediately. `-- --skip-tour` suppresses the gallery and
+tour (used by the automation scripts) and `-- --tour` starts the tour directly. The seven-step tour
+lasts about a minute and a quarter; it auto-advances, and you can step with Back / Next, the left
+and right arrow keys, Enter for Next, or Esc to leave the tour.
 
 1. **One cabin, three views** — Plan, Walkthrough and Build View show the same editable project.
 2. **Move the partition** — the bedroom partition slides 0.35 m south; its doors travel with it,
@@ -385,6 +392,10 @@ The two clean exports in [Screenshots](#screenshots) were produced by this captu
   `projects/woodland-cabin.housewright.json` (kept as a schema 1 file so loading exercises the
   migration to schema 2; 7 walls, 14 openings, 48 furniture items). Regenerate it with
   `scripts/export_demo.gd`.
+- **Bundled house templates** live in `projects/*.housewright.json` and are listed in
+  `projects/catalog.json` (13 entries: 12 houses plus a blank custom lot). Opening one from the
+  House Library loads a dirty-tracked editable copy in `user://projects/` and never changes the
+  bundled file. Your own templates are saved to `user://templates/`.
 - **Photo exports** go to `user://exports/`. Imported glTF furniture and underlay images are copied
   to `user://assets/` and `user://underlays/`. Edited unit prices are saved to
   `user://unit_prices.json`; the default price catalog is `assets/data/unit_prices.default.json`.
@@ -479,8 +490,9 @@ first frame so the `AppState` autoload exists, then runs each file's checks:
 | `tests/test_takeoff.gd` | Takeoff quantities, unit prices, price overrides, CSV/JSON export, cost diff |
 | `tests/test_interop.gd` | glTF export/import/furniture, DXF, SVG/HTML sheet, underlay import and calibration, vision parser |
 | `tests/test_mcp.gd` | JSON-RPC initialize, tools/list, tools/call, command dispatch and undo/redo, error responses |
+| `tests/test_templates.gd` | Catalog structure and metadata, all 13 templates (load, geometry, furniture ids, builder, walkthrough spawns, takeoff, IRC, clashes), bundled template loading via AppState, gallery/topbar contract |
 
-Expected summary line: `== 506 tests, 0 failed, 11 files ==`.
+Expected summary line: `== 701 tests, 0 failed, 12 files ==`.
 
 Rendering, interaction, Photo Mode, the MCP server over real HTTP and vision-trace output from a
 real model are covered separately or not at all: the real-app capture and profile scripts are
@@ -498,6 +510,9 @@ below, and the AI trace is tested with a parser suite and a mock endpoint only.
 | `scripts/make_icons.gd` | Rasterizes the SVG app icon into the PNG set in `assets/icons/png/` (32 to 256 px). Run with `godot --headless --path . -s res://scripts/make_icons.gd`. |
 | `scripts/capture_shots.sh` + `capture_shots.gd` | Drives the real app fullscreen and writes the 12 PNGs in `docs/screenshots/` (expected on a 1920x1080 display). Needs a display: `DISPLAY=:0 scripts/capture_shots.sh`. |
 | `scripts/profile.sh` + `profile.gd` | Runs the render benchmark for all three presets at 1080p, 1440p and 4K and writes the JSON reports in `docs/perf/`. Needs a display and takes about 2–3 minutes: `DISPLAY=:0 scripts/profile.sh`. |
+| `scripts/validate_projects.gd` | Headless validator for bundled templates (schema, walls, openings, furniture, cameras, builder, takeoff, IRC, clashes, catalog). Run with `godot --headless --path . -s res://scripts/validate_projects.gd [-- --only=id]`. |
+| `scripts/render_thumbnails.sh` + `render_thumbnails.gd` | Renders the 13 gallery thumbnails into `assets/thumbnails/` with the real renderer: `DISPLAY=:0 scripts/render_thumbnails.sh` (optional `-- --only=id`). |
+| `scripts/generators/` | Deterministic Python generators that write the bundled house templates (shared grid helper in `2a_build_houses.py`, 2B in `2b_lib.py`, 2C generators for the last four). |
 | `packaging/linux/install.sh` | Installs the app, command, menu entry, icon and desktop icon for the current user. |
 | `packaging/linux/housewright.desktop` | Desktop entry template that starts this checkout. |
 
@@ -517,17 +532,21 @@ housewright/
 │   │                          capture pipeline, environment, materials, mesh kit
 │   ├── art/                   furniture models
 │   ├── walkthrough/           first-person collision (levels and stairs)
-│   └── ui/                    main, top bar, plan workspace, walkthrough panel, build panel, UI kit
+│   └── ui/                    main, top bar, plan workspace, walkthrough panel, build panel,
+│                              template gallery, UI kit
 ├── assets/
 │   ├── data/                  default unit-price catalog for the takeoff
 │   ├── fonts/                 DM Serif Display and Lato with their licence files
-│   └── icons/                 app icon (SVG source + PNG set in png/)
-├── projects/                  exported demo project (woodland-cabin.housewright.json, schema 1)
-├── tests/                     headless test runner and eleven test files
-├── scripts/                   launcher, tests, demo export, screenshots, benchmark
+│   ├── icons/                 app icon (SVG source + PNG set in png/)
+│   └── thumbnails/            13 rendered gallery thumbnails (PNG, 800×500)
+├── projects/                  13 bundled templates + catalog.json (woodland-cabin stays schema 1)
+├── tests/                     headless test runner and twelve test files
+├── scripts/                   launcher, tests, demo export, screenshots, benchmark,
+│                              template validator, thumbnail renderer, generators/
 ├── packaging/linux/           install script and desktop-entry template
 └── docs/
     ├── ARCHITECTURE.md        module contracts, schema v2, command dispatch, MCP contract, visual language
+    ├── TEMPLATE_AUTHORING.md  JSON contract, fixture list, material ids and workflow for house templates
     ├── PERFORMANCE.md         benchmark method, results, comparison, limits
     ├── perf/                  nine benchmark JSON reports + run logs
     └── screenshots/           12 screenshots from the running app
@@ -577,8 +596,18 @@ housewright/
 On the build machine (Linux, Godot 4.8.stable.mono, Vulkan on RTX 5060 Ti, 1920x1080 display), in
 the running app and with the scripts in this repository:
 
-- **Tests:** the headless suite passes with `506 tests, 0 failed, 11 files`, run twice in a row
-  after the Phase 5 fixes with no `FAIL`, `SCRIPT ERROR` or `ERROR` lines in the log.
+- **Tests:** the headless suite passes with `701 tests, 0 failed, 12 files` (both `run_tests.gd`
+  and `scripts/smoke_test.sh`), with no `FAIL`, `SCRIPT ERROR` or `ERROR` lines in the log.
+- **Template library:** all 13 bundled templates pass `scripts/validate_projects.gd` (schema,
+  watertight walls, openings, furniture, cameras and walkthrough spawns, builder without missing
+  parts, takeoff, zero IRC errors, zero clashes, catalog metadata); `tests/test_templates.gd`
+  adds 195 checks. The 13 gallery thumbnails were rendered with the real renderer into
+  `assets/thumbnails/`. The startup House Library was checked in a 1400×900 screenshot of the
+  running app, and 8 of the 13 thumbnails were reviewed by eye (the rest only passed the
+  brightness/variance guard). Opening bundled templates as dirty editable copies is covered by
+  the headless suite; clicking a gallery card itself was not driven by an automated UI test.
+  The split-level template uses two real levels and a stair; the blank lot shows lot and setback
+  markers on the plan.
 - **Real-app interaction** (driven in-process against the running app, no mocks):
   - Dragging the bedroom partition 0.35 m south committed the move and marked the project dirty;
     dragging it north was rejected with an explanation toast and the wall did not move.

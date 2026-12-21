@@ -47,6 +47,16 @@ const MATERIALS := {
 	"counter-stone": {"label": "Honed limestone counter", "color": Color(0.8, 0.76, 0.67), "roughness": 0.43, "metallic": 0.0, "pattern": "stone", "note": "Original procedural texture"},
 	"linen-white": {"label": "White linen bedding", "color": Color(0.88, 0.85, 0.79), "roughness": 0.95, "metallic": 0.0, "pattern": "fabric_weave", "note": "Original procedural texture"},
 	"leaf": {"label": "Living foliage", "color": Color(0.24, 0.36, 0.21), "roughness": 0.7, "metallic": 0.0, "pattern": "foliage", "note": "Original procedural foliage"},
+	# Site presets (environment.gd): ground covers, paving and vegetation shared by all lots.
+	"ground-grass": {"label": "Graded lawn grass", "color": Color(0.33, 0.45, 0.23), "roughness": 0.96, "metallic": 0.0, "pattern": "foliage", "note": "Original procedural texture · lawn"},
+	"ground-sand": {"label": "Arid sandy ground", "color": Color(0.72, 0.59, 0.43), "roughness": 0.97, "metallic": 0.0, "pattern": "gravel", "note": "Original procedural texture · desert ground"},
+	"ground-dry": {"label": "Coastal meadow grass", "color": Color(0.52, 0.56, 0.33), "roughness": 0.96, "metallic": 0.0, "pattern": "foliage", "note": "Original procedural texture · meadow"},
+	"ground-alpine": {"label": "Rocky alpine slope", "color": Color(0.42, 0.43, 0.37), "roughness": 0.95, "metallic": 0.0, "pattern": "rock", "note": "Original procedural texture · alpine ground"},
+	"paving": {"label": "Cast concrete paving", "color": Color(0.64, 0.63, 0.59), "roughness": 0.88, "metallic": 0.0, "pattern": "concrete", "note": "Original procedural texture · paving"},
+	"asphalt": {"label": "Asphalt and street", "color": Color(0.17, 0.17, 0.18), "roughness": 0.9, "metallic": 0.0, "pattern": "gravel", "note": "Original procedural texture · street"},
+	"scrub": {"label": "Dry scrub foliage", "color": Color(0.47, 0.45, 0.29), "roughness": 0.9, "metallic": 0.0, "pattern": "foliage", "note": "Original procedural foliage"},
+	"evergreen": {"label": "Alpine evergreen foliage", "color": Color(0.1, 0.23, 0.16), "roughness": 0.86, "metallic": 0.0, "pattern": "foliage", "note": "Original procedural foliage"},
+	"boulder-warm": {"label": "Desert sandstone boulder", "color": Color(0.55, 0.43, 0.33), "roughness": 0.92, "metallic": 0.0, "pattern": "rock", "note": "Original procedural texture"},
 	"missing": {"label": "Missing asset placeholder", "color": Color(0.62, 0.42, 0.28), "roughness": 0.8, "metallic": 0.0, "pattern": "missing", "note": "Fallback placeholder for a missing library item"},
 }
 

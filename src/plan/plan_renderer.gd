@@ -262,6 +262,7 @@ func draw_all(canvas: CanvasItem, ctx: Dictionary) -> void:
 
 	# 0. Paper decoration, reference underlays, then ghost outlines of the other levels.
 	_draw_dot_grid(canvas, ctx)
+	_draw_lot_markers(canvas, ctx, project)
 	_draw_corner_foliage(canvas, ctx)
 	var underlay = ctx.get("underlay")
 	if underlay != null:
@@ -441,6 +442,57 @@ func _draw_dot_grid(canvas: CanvasItem, ctx: Dictionary) -> void:
 			canvas.draw_circle(sp, 1.05, col)
 			z += step
 		x += step
+
+
+func _draw_lot_markers(canvas: CanvasItem, ctx: Dictionary, project: Dictionary) -> void:
+	## Blank custom lot: dashed lot boundary, setback buildable envelope, size label and north arrow.
+	var site: Dictionary = project.get("site", {})
+	var lot_v: Variant = site.get("lot", null)
+	if not (lot_v is Dictionary):
+		return
+	var lot: Dictionary = lot_v
+	var ft := 0.3048
+	var w_ft := float(lot.get("width_ft", 60.0))
+	var d_ft := float(lot.get("depth_ft", 120.0))
+	var front_ft := float(lot.get("front_ft", 25.0))
+	var rear_ft := float(lot.get("rear_ft", 20.0))
+	var side_ft := float(lot.get("side_ft", 8.0))
+	var w := w_ft * ft
+	var d := d_ft * ft
+	if w < 1.0 or d < 1.0:
+		return
+	var rect := Rect2(-w * 0.5, -d * 0.5, w, d)
+	_dashed_rect(canvas, _rect_s(ctx, rect), Color(Schema.C_INK, 0.5), 8.0, 6.0, 1.6)
+	var inner := Rect2(rect.position.x + side_ft * ft, rect.position.y + rear_ft * ft, w - 2.0 * side_ft * ft, d - (rear_ft + front_ft) * ft)
+	if inner.size.x > 0.2 and inner.size.y > 0.2:
+		_dashed_rect(canvas, _rect_s(ctx, inner), Color(Schema.C_TERRACOTTA, 0.55), 5.0, 4.0, 1.4)
+		_draw_text_centered(canvas, "SETBACK · BUILDABLE AREA", _w2s(ctx, inner.get_center()), _font_bold, 10, Color(Schema.C_TERRACOTTA, 0.8))
+	var tl := _w2s(ctx, Vector2(rect.position.x, rect.position.y))
+	_draw_text(canvas, "LOT %.0f × %.0f ft  ·  SETBACKS %.0f FRONT / %.0f REAR / %.0f SIDE" % [w_ft, d_ft, front_ft, rear_ft, side_ft], tl + Vector2(0.0, -9.0), _font_bold, 10, Color(Schema.C_INK, 0.62))
+	# North arrow at the north-east corner (plan +Z is south, so north is up).
+	var np := _w2s(ctx, Vector2(rect.end.x - 1.0, rect.position.y + 1.0))
+	canvas.draw_line(np, np + Vector2(0.0, -26.0), Color(Schema.C_INK), 1.6, true)
+	canvas.draw_colored_polygon(PackedVector2Array([np + Vector2(0.0, -35.0), np + Vector2(-5.0, -23.0), np + Vector2(5.0, -23.0)]), Color(Schema.C_INK))
+	_draw_text_centered(canvas, "N", np + Vector2(0.0, -45.0), _font_bold, 11, Schema.C_INK)
+
+
+func _dashed_rect(canvas: CanvasItem, r: Rect2, col: Color, dash: float, gap: float, width: float) -> void:
+	_dashed_line(canvas, r.position, Vector2(r.end.x, r.position.y), col, dash, gap, width)
+	_dashed_line(canvas, Vector2(r.end.x, r.position.y), r.end, col, dash, gap, width)
+	_dashed_line(canvas, r.end, Vector2(r.position.x, r.end.y), col, dash, gap, width)
+	_dashed_line(canvas, Vector2(r.position.x, r.end.y), r.position, col, dash, gap, width)
+
+
+func _dashed_line(canvas: CanvasItem, a: Vector2, b: Vector2, col: Color, dash: float, gap: float, width: float) -> void:
+	var total := a.distance_to(b)
+	if total <= 0.01:
+		return
+	var dir := (b - a) / total
+	var pos := 0.0
+	while pos < total:
+		var seg := minf(dash, total - pos)
+		canvas.draw_line(a + dir * pos, a + dir * (pos + seg), col, width, true)
+		pos += dash + gap
 
 
 func _w2s_inv(ctx: Dictionary, p: Vector2) -> Vector2:

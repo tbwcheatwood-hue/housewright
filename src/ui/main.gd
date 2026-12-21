@@ -12,6 +12,7 @@ const PlanWorkspaceScript = preload("res://src/ui/plan_workspace.gd")
 const WalkPanelScript = preload("res://src/ui/walkthrough_panel.gd")
 const BuildPanelScript = preload("res://src/ui/build_panel.gd")
 const TopBarScript = preload("res://src/ui/topbar.gd")
+const GalleryScript = preload("res://src/ui/template_gallery.gd")
 
 const WALKTHROUGH_BOOKMARKS := ["cam-approach", "cam-kitchen", "cam-living", "cam-deck"]
 const TOUR_STEPS := [
@@ -57,6 +58,7 @@ var plan_ws: Control
 var walk_panel: Control
 var build_panel: Control
 var topbar: Control
+var template_gallery: HWTemplateGallery
 var _overlay: Control
 
 var _tour_root: Control
@@ -124,6 +126,13 @@ func _ready() -> void:
 
 	_build_overlay()
 
+	template_gallery = GalleryScript.new()
+	add_child(template_gallery)
+	UIKit.full_rect(template_gallery)
+	template_gallery.z_index = 40
+	template_gallery.closed.connect(_on_gallery_closed)
+	topbar.library_requested.connect(_toggle_library)
+
 	topbar.replay_tour_requested.connect(_on_replay_tour)
 	walk_panel.photo_save_requested.connect(_on_photo_save_requested)
 	build_panel.reveal_requested.connect(_on_reveal_requested)
@@ -155,12 +164,13 @@ func _startup() -> void:
 	var args := OS.get_cmdline_user_args()
 	var force_tour := args.has("--tour")
 	var skip_tour := args.has("--skip-tour")
-	if force_tour or (not skip_tour and not bool(AppState.ui.get("tourDone", false))):
+	if force_tour:
 		start_tour()
-	else:
-		if skip_tour and not bool(AppState.ui.get("tourDone", false)):
-			# Automation flag: do not persist a preference, just skip this session.
-			pass
+	elif not skip_tour:
+		# Normal startup: open the House Library so the user can resume the current project
+		# or pick any house immediately. --skip-tour is the automation flag (no overlay).
+		if template_gallery != null:
+			template_gallery.open_gallery()
 
 # ---------------------------------------------------------------------------
 # Layout
@@ -427,8 +437,21 @@ func _on_state_changed() -> void:
 func _scene_input() -> void:
 	if scene_view == null or not scene_view.has_method("set_input_enabled"):
 		return
-	var enabled := not _tour_active and not _dialog_open and not _photo_busy
+	var gallery_open: bool = template_gallery != null and template_gallery.is_open()
+	var enabled: bool = not _tour_active and not _dialog_open and not _photo_busy and not gallery_open
 	scene_view.set_input_enabled(enabled)
+
+func _toggle_library() -> void:
+	if template_gallery == null:
+		return
+	if template_gallery.is_open():
+		template_gallery.close_gallery()
+	else:
+		template_gallery.open_gallery()
+	_scene_input()
+
+func _on_gallery_closed() -> void:
+	_scene_input()
 
 # ---------------------------------------------------------------------------
 # Frame loop: timeline playback, toast timeout, tour choreography
@@ -870,6 +893,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var k: InputEventKey = event
+	if template_gallery != null and template_gallery.is_open():
+		if k.keycode == KEY_ESCAPE:
+			template_gallery.close_gallery()
+			get_viewport().set_input_as_handled()
+		elif k.ctrl_pressed and k.shift_pressed and k.keycode == KEY_O:
+			template_gallery.close_gallery()
+			get_viewport().set_input_as_handled()
+		return
+	if k.ctrl_pressed and k.shift_pressed and k.keycode == KEY_O and not _tour_active:
+		_toggle_library()
+		get_viewport().set_input_as_handled()
+		return
 	if _tour_active:
 		if k.keycode == KEY_ESCAPE:
 			_end_tour(false)

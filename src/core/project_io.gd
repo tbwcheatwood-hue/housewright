@@ -6,6 +6,7 @@ class_name HWProjectIO
 const Schema = preload("res://src/core/schema.gd")
 const Assets = preload("res://src/core/assets.gd")
 const Geometry = preload("res://src/core/geometry.gd")
+const Catalog = preload("res://src/core/project_catalog.gd")
 
 static func default_dir() -> String:
 	var dir := ProjectSettings.globalize_path("user://projects")
@@ -54,7 +55,12 @@ static func atomic_write_json(path: String, data: Dictionary) -> bool:
 	return true
 
 static func backup_path(path: String) -> String:
+	## Bundled templates under res:// are read-only for the app: no backup is ever written there.
+	if path.begins_with("res://"):
+		return ""
 	var full := resolve_path(path)
+	if full.begins_with(ProjectSettings.globalize_path("res://")):
+		return ""
 	if not FileAccess.file_exists(full):
 		return ""
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
@@ -138,6 +144,7 @@ static func load_path(path: String) -> Dictionary:
 	if not bool(mig.get("ok", false)):
 		return {"ok": false, "message": str(mig.get("message", "Could not read the project."))}
 	var project: Dictionary = mig["project"]
+	_apply_template_metadata(project, path)
 	var issues: Array = Geometry.validate_project(project)
 	var errs: Array = Geometry.errors_only(issues)
 	if not errs.is_empty():
@@ -150,6 +157,66 @@ static func load_path(path: String) -> Dictionary:
 		"ok": true, "project": project, "path": path, "message": "",
 		"migrated": bool(mig.get("migrated", false)), "backup": backup, "missing": missing,
 	}
+
+static func user_template_path(template_name: String) -> String:
+	## user:// path for a custom template named `template_name` (slugified, .housewright.json).
+	return "user://templates/%s.housewright.json" % _template_slug(template_name)
+
+static func save_user_template(project: Dictionary, template_name: String) -> Dictionary:
+	## Saves a copy of the project as a custom template under user://templates. Never writes to
+	## res:// and never changes the source project. Returns {ok, path, message}.
+	var nm := template_name.strip_edges()
+	if nm == "":
+		return {"ok": false, "path": "", "message": "Give the custom template a name."}
+	var doc: Dictionary = versioned_document(project).duplicate(true)
+	doc["name"] = nm
+	doc["templateName"] = nm
+	doc["builtIn"] = false
+	doc["id"] = "user-%s" % _template_slug(nm)
+	if str(doc.get("style", "")).strip_edges() == "":
+		doc["style"] = "Custom"
+	var errs: Array = Geometry.errors_only(Geometry.validate_project(doc))
+	if not errs.is_empty():
+		return {"ok": false, "path": "", "message": "The project has an invalid layout: %s" % Geometry.errors_text(errs, 1)}
+	var path := user_template_path(nm)
+	if not atomic_write_json(path, doc):
+		return {"ok": false, "path": "", "message": "Could not write %s. Check that the folder is writable." % path.get_file()}
+	return {"ok": true, "path": path, "message": "Saved custom template “%s”" % nm}
+
+static func _template_slug(text: String) -> String:
+	var src := text.strip_edges().to_lower()
+	var out := ""
+	var last_dash := false
+	for i in src.length():
+		var ch := src.unicode_at(i)
+		var ok := (ch >= 97 and ch <= 122) or (ch >= 48 and ch <= 57)
+		if ok:
+			out += src[i]
+			last_dash = false
+		elif not last_dash and out != "":
+			out += "-"
+			last_dash = true
+	while out.ends_with("-"):
+		out = out.substr(0, out.length() - 1)
+	if out == "":
+		out = "custom-template"
+	return out
+
+static func _apply_template_metadata(project: Dictionary, path: String) -> void:
+	## Older bundled projects (and hand-written files) may omit the theme / site metadata that
+	## the catalog records for them. Fill missing values from the catalog entry; never overwrite
+	## values that the project file already carries.
+	if str(project.get("materialTheme", "")) != "" and str(project.get("environmentPreset", "")) != "":
+		return
+	var entry: Dictionary = Catalog.find_by_file(path)
+	if entry.is_empty() and path.begins_with("res://projects/"):
+		entry = Catalog.find(path.get_file().trim_suffix(".housewright.json"))
+	if entry.is_empty():
+		return
+	if str(project.get("materialTheme", "")) == "":
+		project["materialTheme"] = str(entry.get("material_theme", "woodland_timber"))
+	if str(project.get("environmentPreset", "")) == "":
+		project["environmentPreset"] = str(entry.get("environment_preset", "woodland"))
 
 static func versioned_document(project: Dictionary) -> Dictionary:
 	## Returns the project as it should be written to disk: always at the current schema version.

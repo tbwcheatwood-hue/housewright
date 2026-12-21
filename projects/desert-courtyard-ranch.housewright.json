@@ -1,0 +1,2661 @@
+{
+  "schemaVersion": 2,
+  "id": "desert-courtyard-ranch",
+  "name": "Desert Courtyard Ranch",
+  "subtitle": "Three bedrooms \u00b7 two baths \u00b7 one story",
+  "description": "A U-shaped hacienda ranch wrapping a sheltered central patio with a shaded loggia pergola, a great room wing, a private bedroom wing and a guest-office wing.",
+  "displayUnits": "imperial",
+  "builtIn": true,
+  "style": "Desert Hacienda",
+  "materialTheme": "desert_hacienda",
+  "environmentPreset": "desert_mesa",
+  "footprintLabel": "72 \u00d7 36 ft",
+  "levels": [
+    {
+      "id": "main",
+      "name": "Main floor",
+      "elevation_mm": 300,
+      "ceiling_height_mm": 2700,
+      "floor_thickness_mm": 300,
+      "foundation_type": "slab-on-grade"
+    }
+  ],
+  "walls": [
+    {
+      "id": "w-001",
+      "name": "Exterior wall 1",
+      "a": [
+        0.0,
+        0.0
+      ],
+      "b": [
+        5.2,
+        0.0
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-002",
+      "name": "Exterior wall 2",
+      "a": [
+        5.2,
+        0.0
+      ],
+      "b": [
+        6.4,
+        0.0
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-003",
+      "name": "Exterior wall 3",
+      "a": [
+        6.4,
+        0.0
+      ],
+      "b": [
+        8.6,
+        0.0
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-004",
+      "name": "Exterior wall 4",
+      "a": [
+        8.6,
+        0.0
+      ],
+      "b": [
+        15.0,
+        0.0
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-005",
+      "name": "Exterior wall 5",
+      "a": [
+        15.0,
+        0.0
+      ],
+      "b": [
+        16.2,
+        0.0
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-006",
+      "name": "Exterior wall 6",
+      "a": [
+        16.2,
+        0.0
+      ],
+      "b": [
+        22.0,
+        0.0
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-007",
+      "name": "Interior wall 7",
+      "a": [
+        6.4,
+        2.6
+      ],
+      "b": [
+        8.6,
+        2.6
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-008",
+      "name": "Interior wall 8",
+      "a": [
+        0.0,
+        5.2
+      ],
+      "b": [
+        5.2,
+        5.2
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-009",
+      "name": "Exterior wall 9",
+      "a": [
+        6.4,
+        5.2
+      ],
+      "b": [
+        8.6,
+        5.2
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-010",
+      "name": "Exterior wall 10",
+      "a": [
+        8.6,
+        5.2
+      ],
+      "b": [
+        15.0,
+        5.2
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-011",
+      "name": "Interior wall 11",
+      "a": [
+        16.2,
+        5.2
+      ],
+      "b": [
+        22.0,
+        5.2
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-012",
+      "name": "Interior wall 12",
+      "a": [
+        16.2,
+        8.0
+      ],
+      "b": [
+        19.2,
+        8.0
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-013",
+      "name": "Interior wall 13",
+      "a": [
+        19.2,
+        8.0
+      ],
+      "b": [
+        22.0,
+        8.0
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-014",
+      "name": "Exterior wall 14",
+      "a": [
+        0.0,
+        10.8
+      ],
+      "b": [
+        5.2,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-015",
+      "name": "Exterior wall 15",
+      "a": [
+        5.2,
+        10.8
+      ],
+      "b": [
+        6.4,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-016",
+      "name": "Exterior wall 16",
+      "a": [
+        15.0,
+        10.8
+      ],
+      "b": [
+        16.2,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-017",
+      "name": "Exterior wall 17",
+      "a": [
+        16.2,
+        10.8
+      ],
+      "b": [
+        19.2,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-018",
+      "name": "Exterior wall 18",
+      "a": [
+        19.2,
+        10.8
+      ],
+      "b": [
+        22.0,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-019",
+      "name": "Exterior wall 19",
+      "a": [
+        0.0,
+        0.0
+      ],
+      "b": [
+        0.0,
+        5.2
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-020",
+      "name": "Exterior wall 20",
+      "a": [
+        0.0,
+        5.2
+      ],
+      "b": [
+        0.0,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-021",
+      "name": "Interior wall 21",
+      "a": [
+        5.2,
+        0.0
+      ],
+      "b": [
+        5.2,
+        5.2
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-022",
+      "name": "Interior wall 22",
+      "a": [
+        5.2,
+        5.2
+      ],
+      "b": [
+        5.2,
+        10.8
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-023",
+      "name": "Interior wall 23",
+      "a": [
+        6.4,
+        0.0
+      ],
+      "b": [
+        6.4,
+        2.6
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-024",
+      "name": "Interior wall 24",
+      "a": [
+        6.4,
+        2.6
+      ],
+      "b": [
+        6.4,
+        5.2
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-025",
+      "name": "Exterior wall 25",
+      "a": [
+        6.4,
+        5.2
+      ],
+      "b": [
+        6.4,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-026",
+      "name": "Interior wall 26",
+      "a": [
+        8.6,
+        0.0
+      ],
+      "b": [
+        8.6,
+        2.6
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-027",
+      "name": "Interior wall 27",
+      "a": [
+        8.6,
+        2.6
+      ],
+      "b": [
+        8.6,
+        5.2
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-028",
+      "name": "Interior wall 28",
+      "a": [
+        15.0,
+        0.0
+      ],
+      "b": [
+        15.0,
+        5.2
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-029",
+      "name": "Exterior wall 29",
+      "a": [
+        15.0,
+        5.2
+      ],
+      "b": [
+        15.0,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-030",
+      "name": "Interior wall 30",
+      "a": [
+        16.2,
+        0.0
+      ],
+      "b": [
+        16.2,
+        5.2
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-031",
+      "name": "Interior wall 31",
+      "a": [
+        16.2,
+        5.2
+      ],
+      "b": [
+        16.2,
+        8.0
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-032",
+      "name": "Interior wall 32",
+      "a": [
+        16.2,
+        8.0
+      ],
+      "b": [
+        16.2,
+        10.8
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-033",
+      "name": "Interior wall 33",
+      "a": [
+        19.2,
+        8.0
+      ],
+      "b": [
+        19.2,
+        10.8
+      ],
+      "thickness": 0.12,
+      "height": 3.0,
+      "kind": "interior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-034",
+      "name": "Exterior wall 34",
+      "a": [
+        22.0,
+        0.0
+      ],
+      "b": [
+        22.0,
+        5.2
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-035",
+      "name": "Exterior wall 35",
+      "a": [
+        22.0,
+        5.2
+      ],
+      "b": [
+        22.0,
+        8.0
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    },
+    {
+      "id": "w-036",
+      "name": "Exterior wall 36",
+      "a": [
+        22.0,
+        8.0
+      ],
+      "b": [
+        22.0,
+        10.8
+      ],
+      "thickness": 0.22,
+      "height": 3.0,
+      "kind": "exterior",
+      "exteriorMaterial": "cedar",
+      "interiorMaterial": "plaster",
+      "levelId": "main",
+      "entityType": "Wall"
+    }
+  ],
+  "openings": [
+    {
+      "id": "o-001",
+      "wallId": "w-001",
+      "kind": "window",
+      "offset": 2.6,
+      "width": 1.6,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Primary bedroom north window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-002",
+      "wallId": "w-003",
+      "kind": "window",
+      "offset": 1.1,
+      "width": 0.8,
+      "height": 0.7,
+      "sill": 1.4,
+      "label": "Primary bath north window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-003",
+      "wallId": "w-004",
+      "kind": "window",
+      "offset": 1.0,
+      "width": 1.0,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Great room north window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-004",
+      "wallId": "w-004",
+      "kind": "window",
+      "offset": 3.6,
+      "width": 1.4,
+      "height": 1.1,
+      "sill": 1.05,
+      "label": "Kitchen sink window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-005",
+      "wallId": "w-006",
+      "kind": "window",
+      "offset": 1.4,
+      "width": 1.4,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Guest bedroom north window west",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-006",
+      "wallId": "w-006",
+      "kind": "window",
+      "offset": 4.4,
+      "width": 1.4,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Guest bedroom north window east",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-007",
+      "wallId": "w-019",
+      "kind": "window",
+      "offset": 2.6,
+      "width": 1.2,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Primary bedroom west window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-008",
+      "wallId": "w-020",
+      "kind": "window",
+      "offset": 2.8,
+      "width": 1.4,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Bedroom 2 west window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-009",
+      "wallId": "w-034",
+      "kind": "window",
+      "offset": 2.6,
+      "width": 1.2,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Guest bedroom east window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-010",
+      "wallId": "w-035",
+      "kind": "window",
+      "offset": 1.4,
+      "width": 1.2,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Studio office east window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-011",
+      "wallId": "w-014",
+      "kind": "window",
+      "offset": 2.6,
+      "width": 1.4,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Bedroom 2 south window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-012",
+      "wallId": "w-017",
+      "kind": "window",
+      "offset": 1.2,
+      "width": 1.0,
+      "height": 0.7,
+      "sill": 1.35,
+      "label": "Bath 2 south window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-013",
+      "wallId": "w-018",
+      "kind": "window",
+      "offset": 1.3,
+      "width": 0.8,
+      "height": 0.8,
+      "sill": 1.25,
+      "label": "Laundry south window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-014",
+      "wallId": "w-025",
+      "kind": "window",
+      "offset": 1.2,
+      "width": 0.8,
+      "height": 1.1,
+      "sill": 1.0,
+      "label": "West gallery courtyard window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-015",
+      "wallId": "w-025",
+      "kind": "door",
+      "offset": 3.8,
+      "width": 0.9,
+      "height": 2.1,
+      "sill": 0.02,
+      "label": "West gallery courtyard door",
+      "swing": "north",
+      "hinge": "end",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-016",
+      "wallId": "w-010",
+      "kind": "slider",
+      "offset": 2.6,
+      "width": 3.2,
+      "height": 2.35,
+      "sill": 0.03,
+      "label": "Great room sliders to patio",
+      "swing": "north",
+      "hinge": "start",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-017",
+      "wallId": "w-010",
+      "kind": "window",
+      "offset": 5.3,
+      "width": 1.0,
+      "height": 1.35,
+      "sill": 0.85,
+      "label": "Great room patio window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-018",
+      "wallId": "w-029",
+      "kind": "window",
+      "offset": 1.4,
+      "width": 0.8,
+      "height": 1.1,
+      "sill": 1.0,
+      "label": "East gallery courtyard window",
+      "entityType": "Window"
+    },
+    {
+      "id": "o-019",
+      "wallId": "w-029",
+      "kind": "door",
+      "offset": 3.8,
+      "width": 0.9,
+      "height": 2.1,
+      "sill": 0.02,
+      "label": "East gallery courtyard door",
+      "swing": "north",
+      "hinge": "end",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-020",
+      "wallId": "w-021",
+      "kind": "door",
+      "offset": 2.6,
+      "width": 0.9,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Primary bedroom door",
+      "swing": "north",
+      "hinge": "start",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-021",
+      "wallId": "w-022",
+      "kind": "door",
+      "offset": 2.8,
+      "width": 0.9,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Bedroom 2 door",
+      "swing": "north",
+      "hinge": "end",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-022",
+      "wallId": "w-023",
+      "kind": "door",
+      "offset": 1.3,
+      "width": 0.8,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Primary bath door",
+      "swing": "north",
+      "hinge": "end",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-023",
+      "wallId": "w-024",
+      "kind": "door",
+      "offset": 1.3,
+      "width": 0.8,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Walk-in closet door",
+      "swing": "north",
+      "hinge": "start",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-024",
+      "wallId": "w-028",
+      "kind": "opening",
+      "offset": 2.6,
+      "width": 1.4,
+      "height": 2.25,
+      "sill": 0.0,
+      "label": "Great room to gallery opening",
+      "entityType": "Opening"
+    },
+    {
+      "id": "o-025",
+      "wallId": "w-030",
+      "kind": "door",
+      "offset": 2.4,
+      "width": 0.9,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Guest bedroom door",
+      "swing": "north",
+      "hinge": "start",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-026",
+      "wallId": "w-031",
+      "kind": "door",
+      "offset": 1.4,
+      "width": 0.9,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Studio office door",
+      "swing": "north",
+      "hinge": "end",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-027",
+      "wallId": "w-032",
+      "kind": "door",
+      "offset": 1.4,
+      "width": 0.8,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Bath 2 door",
+      "swing": "north",
+      "hinge": "start",
+      "entityType": "Door"
+    },
+    {
+      "id": "o-028",
+      "wallId": "w-013",
+      "kind": "door",
+      "offset": 1.4,
+      "width": 0.8,
+      "height": 2.1,
+      "sill": 0.0,
+      "label": "Laundry door",
+      "swing": "north",
+      "hinge": "end",
+      "entityType": "Door"
+    }
+  ],
+  "rooms": [
+    {
+      "id": "room-primary",
+      "name": "Primary Bedroom",
+      "seed": [
+        2.6,
+        1.3
+      ],
+      "floorMaterial": "oak-floor",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-hallw",
+      "name": "West Gallery",
+      "seed": [
+        5.8,
+        9.4
+      ],
+      "floorMaterial": "terracotta",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-pbath",
+      "name": "Primary Bath",
+      "seed": [
+        7.5,
+        1.3
+      ],
+      "floorMaterial": "bath-tile",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-wic",
+      "name": "Walk-in Closet",
+      "seed": [
+        7.5,
+        3.9
+      ],
+      "floorMaterial": "oak-floor",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-great",
+      "name": "Great Room & Kitchen",
+      "seed": [
+        12.6,
+        3.9
+      ],
+      "floorMaterial": "terracotta",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-halle",
+      "name": "East Gallery",
+      "seed": [
+        15.6,
+        9.4
+      ],
+      "floorMaterial": "terracotta",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-guest",
+      "name": "Guest Bedroom",
+      "seed": [
+        17.7,
+        1.3
+      ],
+      "floorMaterial": "oak-floor",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-bed2",
+      "name": "Bedroom 2",
+      "seed": [
+        2.6,
+        9.4
+      ],
+      "floorMaterial": "oak-floor",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-office",
+      "name": "Studio Office",
+      "seed": [
+        17.7,
+        6.6
+      ],
+      "floorMaterial": "oak-floor",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-bath2",
+      "name": "Bath 2",
+      "seed": [
+        17.7,
+        9.4
+      ],
+      "floorMaterial": "bath-tile",
+      "levelId": "main",
+      "entityType": "Space"
+    },
+    {
+      "id": "room-laundry",
+      "name": "Laundry",
+      "seed": [
+        20.6,
+        9.4
+      ],
+      "floorMaterial": "bath-tile",
+      "levelId": "main",
+      "entityType": "Space"
+    }
+  ],
+  "furniture": [
+    {
+      "id": "primary-rug",
+      "type": "rug",
+      "name": "Jute rug",
+      "position": [
+        2.6,
+        2.0
+      ],
+      "rotation": 0.0,
+      "width": 3.0,
+      "depth": 2.2,
+      "height": 0.012,
+      "material": "rug-jute",
+      "elevation": 0.006,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "primary-bed",
+      "type": "king-bed",
+      "name": "King bed with linen",
+      "position": [
+        2.6,
+        1.16
+      ],
+      "rotation": 0.0,
+      "width": 1.93,
+      "depth": 2.05,
+      "height": 0.55,
+      "material": "walnut",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "primary-night-a",
+      "type": "nightstand",
+      "name": "Oak nightstand",
+      "position": [
+        1.32,
+        0.34
+      ],
+      "rotation": 0.0,
+      "width": 0.48,
+      "depth": 0.4,
+      "height": 0.5,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "primary-night-b",
+      "type": "nightstand",
+      "name": "Oak nightstand",
+      "position": [
+        3.88,
+        0.34
+      ],
+      "rotation": 0.0,
+      "width": 0.48,
+      "depth": 0.4,
+      "height": 0.5,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "primary-dresser",
+      "type": "dresser",
+      "name": "Oak dresser",
+      "position": [
+        1.2,
+        4.89
+      ],
+      "rotation": 3.1416,
+      "width": 1.2,
+      "depth": 0.46,
+      "height": 0.8,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "primary-lamp",
+      "type": "floor-lamp",
+      "name": "Floor lamp",
+      "position": [
+        4.7,
+        4.6
+      ],
+      "rotation": 0.0,
+      "width": 0.38,
+      "depth": 0.38,
+      "height": 1.55,
+      "material": "smoked-metal",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "primary-plant",
+      "type": "plant",
+      "name": "Potted plant",
+      "position": [
+        4.6,
+        0.6
+      ],
+      "rotation": 0.0,
+      "width": 0.35,
+      "depth": 0.35,
+      "height": 0.91,
+      "material": "terracotta",
+      "elevation": 0.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "pbath-shower",
+      "type": "shower",
+      "name": "Glass shower",
+      "position": [
+        7.97,
+        0.58
+      ],
+      "rotation": 0.0,
+      "width": 1.0,
+      "depth": 0.9,
+      "height": 2.1,
+      "material": "bath-tile",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "pbath-vanity",
+      "type": "vanity",
+      "name": "Oak vanity",
+      "position": [
+        8.245,
+        1.85
+      ],
+      "rotation": -1.5708,
+      "width": 0.8,
+      "depth": 0.45,
+      "height": 0.86,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "pbath-toilet",
+      "type": "toilet",
+      "name": "Toilet",
+      "position": [
+        6.9,
+        2.19
+      ],
+      "rotation": 3.1416,
+      "width": 0.42,
+      "depth": 0.68,
+      "height": 0.78,
+      "material": "ceramic",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "wic-shelving",
+      "type": "closet-shelving",
+      "name": "Closet shelving",
+      "position": [
+        8.195,
+        3.9
+      ],
+      "rotation": -1.5708,
+      "width": 1.8,
+      "depth": 0.55,
+      "height": 2.1,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "kit-sink",
+      "type": "kitchen-run",
+      "name": "Sink run & upper cabinets",
+      "position": [
+        11.6,
+        0.45
+      ],
+      "rotation": 0.0,
+      "width": 1.6,
+      "depth": 0.64,
+      "height": 0.92,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture",
+      "variant": "sink"
+    },
+    {
+      "id": "kit-range",
+      "type": "range",
+      "name": "Induction range & hood",
+      "position": [
+        12.9,
+        0.45
+      ],
+      "rotation": 0.0,
+      "width": 0.76,
+      "depth": 0.66,
+      "height": 0.92,
+      "material": "smoked-metal",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture",
+      "variant": "range"
+    },
+    {
+      "id": "kit-fridge",
+      "type": "fridge",
+      "name": "Refrigerator",
+      "position": [
+        14.3,
+        0.48
+      ],
+      "rotation": 0.0,
+      "width": 0.88,
+      "depth": 0.72,
+      "height": 2.15,
+      "material": "smoked-metal",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "kit-island",
+      "type": "kitchen-island",
+      "name": "Kitchen island",
+      "position": [
+        12.3,
+        2.2
+      ],
+      "rotation": 0.0,
+      "width": 2.0,
+      "depth": 0.85,
+      "height": 0.93,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "kit-stool-1",
+      "type": "barstool",
+      "name": "Bar stool",
+      "position": [
+        11.8,
+        2.905
+      ],
+      "rotation": 0.0,
+      "width": 0.42,
+      "depth": 0.44,
+      "height": 1.0,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "kit-stool-2",
+      "type": "barstool",
+      "name": "Bar stool",
+      "position": [
+        12.3,
+        2.905
+      ],
+      "rotation": 0.0,
+      "width": 0.42,
+      "depth": 0.44,
+      "height": 1.0,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "kit-stool-3",
+      "type": "barstool",
+      "name": "Bar stool",
+      "position": [
+        12.8,
+        2.905
+      ],
+      "rotation": 0.0,
+      "width": 0.42,
+      "depth": 0.44,
+      "height": 1.0,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "kit-pendant-a",
+      "type": "pendant",
+      "name": "Island pendant",
+      "position": [
+        11.8,
+        2.2
+      ],
+      "rotation": 0.0,
+      "width": 0.36,
+      "depth": 0.36,
+      "height": 0.34,
+      "material": "smoked-metal",
+      "elevation": 2.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "kit-pendant-b",
+      "type": "pendant",
+      "name": "Island pendant",
+      "position": [
+        12.8,
+        2.2
+      ],
+      "rotation": 0.0,
+      "width": 0.36,
+      "depth": 0.36,
+      "height": 0.34,
+      "material": "smoked-metal",
+      "elevation": 2.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "dining-table",
+      "type": "dining-table",
+      "name": "Mesquite dining table",
+      "position": [
+        9.7,
+        1.35
+      ],
+      "rotation": 0.0,
+      "width": 1.4,
+      "depth": 0.85,
+      "height": 0.75,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "dining-chair-n1",
+      "type": "dining-chair",
+      "name": "Dining chair",
+      "position": [
+        9.35,
+        0.72
+      ],
+      "rotation": 0.0,
+      "width": 0.46,
+      "depth": 0.48,
+      "height": 0.86,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "dining-chair-n2",
+      "type": "dining-chair",
+      "name": "Dining chair",
+      "position": [
+        10.05,
+        0.72
+      ],
+      "rotation": 0.0,
+      "width": 0.46,
+      "depth": 0.48,
+      "height": 0.86,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "dining-chair-s1",
+      "type": "dining-chair",
+      "name": "Dining chair",
+      "position": [
+        9.35,
+        1.98
+      ],
+      "rotation": 3.1416,
+      "width": 0.46,
+      "depth": 0.48,
+      "height": 0.86,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "dining-chair-s2",
+      "type": "dining-chair",
+      "name": "Dining chair",
+      "position": [
+        10.05,
+        1.98
+      ],
+      "rotation": 3.1416,
+      "width": 0.46,
+      "depth": 0.48,
+      "height": 0.86,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "dining-rug",
+      "type": "rug",
+      "name": "Dining rug",
+      "position": [
+        9.85,
+        1.4
+      ],
+      "rotation": 0.0,
+      "width": 2.0,
+      "depth": 1.7,
+      "height": 0.012,
+      "material": "rug-jute",
+      "elevation": 0.006,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "dining-pendant",
+      "type": "pendant",
+      "name": "Dining pendant",
+      "position": [
+        9.7,
+        1.35
+      ],
+      "rotation": 0.0,
+      "width": 0.4,
+      "depth": 0.4,
+      "height": 0.32,
+      "material": "smoked-metal",
+      "elevation": 2.02,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "living-fireplace",
+      "type": "fireplace",
+      "name": "Stucco fireplace with hearth",
+      "position": [
+        8.955,
+        3.7
+      ],
+      "rotation": 1.5708,
+      "width": 1.8,
+      "depth": 0.55,
+      "height": 1.65,
+      "material": "concrete",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "living-rug",
+      "type": "rug",
+      "name": "Jute rug",
+      "position": [
+        10.3,
+        4.0
+      ],
+      "rotation": 0.0,
+      "width": 2.6,
+      "depth": 1.9,
+      "height": 0.012,
+      "material": "rug-jute",
+      "elevation": 0.006,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "living-sofa",
+      "type": "sofa",
+      "name": "Oatmeal linen sofa",
+      "position": [
+        11.0,
+        4.0
+      ],
+      "rotation": -1.5708,
+      "width": 1.9,
+      "depth": 0.95,
+      "height": 0.86,
+      "material": "linen",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "living-coffee",
+      "type": "coffee-table",
+      "name": "Oak coffee table",
+      "position": [
+        9.7,
+        4.0
+      ],
+      "rotation": 1.5708,
+      "width": 1.0,
+      "depth": 0.5,
+      "height": 0.4,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "living-armchair",
+      "type": "armchair",
+      "name": "Leather armchair",
+      "position": [
+        12.6,
+        4.2
+      ],
+      "rotation": -1.5708,
+      "width": 0.82,
+      "depth": 0.84,
+      "height": 0.84,
+      "material": "linen-green",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "living-lamp",
+      "type": "floor-lamp",
+      "name": "Floor lamp",
+      "position": [
+        13.6,
+        4.4
+      ],
+      "rotation": 0.0,
+      "width": 0.38,
+      "depth": 0.38,
+      "height": 1.55,
+      "material": "smoked-metal",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "living-plant",
+      "type": "plant",
+      "name": "Potted plant",
+      "position": [
+        14.5,
+        4.4
+      ],
+      "rotation": 0.0,
+      "width": 0.425,
+      "depth": 0.425,
+      "height": 1.105,
+      "material": "terracotta",
+      "elevation": 0.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bed2-rug",
+      "type": "rug",
+      "name": "Jute rug",
+      "position": [
+        2.5,
+        8.9
+      ],
+      "rotation": 0.0,
+      "width": 2.8,
+      "depth": 2.0,
+      "height": 0.012,
+      "material": "rug-jute",
+      "elevation": 0.006,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bed2-bed",
+      "type": "bed",
+      "name": "Bed with linen",
+      "position": [
+        2.5,
+        9.64
+      ],
+      "rotation": 3.1416,
+      "width": 1.6,
+      "depth": 2.05,
+      "height": 0.55,
+      "material": "walnut",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bed2-night-a",
+      "type": "nightstand",
+      "name": "Oak nightstand",
+      "position": [
+        1.35,
+        10.45
+      ],
+      "rotation": 3.1416,
+      "width": 0.46,
+      "depth": 0.4,
+      "height": 0.5,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bed2-night-b",
+      "type": "nightstand",
+      "name": "Oak nightstand",
+      "position": [
+        3.65,
+        10.45
+      ],
+      "rotation": 3.1416,
+      "width": 0.46,
+      "depth": 0.4,
+      "height": 0.5,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bed2-dresser",
+      "type": "dresser",
+      "name": "Oak dresser",
+      "position": [
+        4.89,
+        6.3
+      ],
+      "rotation": -1.5708,
+      "width": 1.0,
+      "depth": 0.46,
+      "height": 0.8,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "guest-rug",
+      "type": "rug",
+      "name": "Jute rug",
+      "position": [
+        18.6,
+        1.9
+      ],
+      "rotation": 0.0,
+      "width": 2.6,
+      "depth": 2.2,
+      "height": 0.012,
+      "material": "rug-jute",
+      "elevation": 0.006,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "guest-bed",
+      "type": "bed",
+      "name": "Bed with linen",
+      "position": [
+        18.6,
+        1.16
+      ],
+      "rotation": 0.0,
+      "width": 1.6,
+      "depth": 2.05,
+      "height": 0.55,
+      "material": "walnut",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "guest-night-a",
+      "type": "nightstand",
+      "name": "Oak nightstand",
+      "position": [
+        17.3,
+        0.34
+      ],
+      "rotation": 0.0,
+      "width": 0.46,
+      "depth": 0.4,
+      "height": 0.5,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "guest-night-b",
+      "type": "nightstand",
+      "name": "Oak nightstand",
+      "position": [
+        19.9,
+        0.34
+      ],
+      "rotation": 0.0,
+      "width": 0.46,
+      "depth": 0.4,
+      "height": 0.5,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "guest-dresser",
+      "type": "dresser",
+      "name": "Oak dresser",
+      "position": [
+        21.64,
+        4.2
+      ],
+      "rotation": -1.5708,
+      "width": 1.0,
+      "depth": 0.46,
+      "height": 0.8,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "guest-armchair",
+      "type": "armchair",
+      "name": "Guest armchair",
+      "position": [
+        20.8,
+        1.6
+      ],
+      "rotation": -1.5708,
+      "width": 0.82,
+      "depth": 0.84,
+      "height": 0.84,
+      "material": "linen",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "guest-plant",
+      "type": "plant",
+      "name": "Potted plant",
+      "position": [
+        21.3,
+        0.6
+      ],
+      "rotation": 0.0,
+      "width": 0.375,
+      "depth": 0.375,
+      "height": 0.975,
+      "material": "terracotta",
+      "elevation": 0.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "office-rug",
+      "type": "rug",
+      "name": "Woven rug",
+      "position": [
+        18.6,
+        6.7
+      ],
+      "rotation": 0.0,
+      "width": 2.8,
+      "depth": 1.7,
+      "height": 0.012,
+      "material": "rug-jute",
+      "elevation": 0.006,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "office-desk",
+      "type": "workbench",
+      "name": "Mesquite studio desk",
+      "position": [
+        18.4,
+        5.605
+      ],
+      "rotation": 0.0,
+      "width": 1.6,
+      "depth": 0.65,
+      "height": 0.9,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "office-shelving",
+      "type": "closet-shelving",
+      "name": "Studio shelving",
+      "position": [
+        21.0,
+        5.53
+      ],
+      "rotation": 0.0,
+      "width": 1.4,
+      "depth": 0.5,
+      "height": 2.1,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "office-chair",
+      "type": "armchair",
+      "name": "Studio armchair",
+      "position": [
+        20.3,
+        6.5
+      ],
+      "rotation": -1.5708,
+      "width": 0.82,
+      "depth": 0.84,
+      "height": 0.84,
+      "material": "linen-green",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "office-side",
+      "type": "side-table",
+      "name": "Side table",
+      "position": [
+        21.45,
+        6.5
+      ],
+      "rotation": 0.0,
+      "width": 0.46,
+      "depth": 0.46,
+      "height": 0.52,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bath2-tub",
+      "type": "bathtub",
+      "name": "Tiled bath tub",
+      "position": [
+        17.4,
+        10.31
+      ],
+      "rotation": 0.0,
+      "width": 1.65,
+      "depth": 0.72,
+      "height": 0.58,
+      "material": "ceramic",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bath2-vanity",
+      "type": "vanity",
+      "name": "Oak vanity",
+      "position": [
+        18.87,
+        9.2
+      ],
+      "rotation": -1.5708,
+      "width": 1.0,
+      "depth": 0.5,
+      "height": 0.86,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "bath2-toilet",
+      "type": "toilet",
+      "name": "Toilet",
+      "position": [
+        16.61,
+        8.55
+      ],
+      "rotation": 1.5708,
+      "width": 0.42,
+      "depth": 0.68,
+      "height": 0.78,
+      "material": "ceramic",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "laundry-washer",
+      "type": "washer",
+      "name": "Washer",
+      "position": [
+        19.9,
+        10.32
+      ],
+      "rotation": 3.1416,
+      "width": 0.68,
+      "depth": 0.7,
+      "height": 0.95,
+      "material": "ceramic",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "laundry-dryer",
+      "type": "dryer",
+      "name": "Dryer",
+      "position": [
+        20.62,
+        10.32
+      ],
+      "rotation": 3.1416,
+      "width": 0.68,
+      "depth": 0.7,
+      "height": 0.95,
+      "material": "ceramic",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "laundry-sink",
+      "type": "utility-sink",
+      "name": "Utility sink",
+      "position": [
+        21.57,
+        9.0
+      ],
+      "rotation": -1.5708,
+      "width": 0.6,
+      "depth": 0.6,
+      "height": 1.15,
+      "material": "ceramic",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-pergola",
+      "type": "pergola",
+      "name": "Loggia pergola",
+      "position": [
+        10.7,
+        7.3
+      ],
+      "rotation": 0.0,
+      "width": 4.2,
+      "depth": 3.4,
+      "height": 2.6,
+      "material": "cedar",
+      "elevation": 0.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-dining",
+      "type": "patio-dining",
+      "name": "Patio dining set",
+      "position": [
+        10.7,
+        8.2
+      ],
+      "rotation": 0.0,
+      "width": 2.0,
+      "depth": 1.6,
+      "height": 0.76,
+      "material": "oak-furniture",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-firepit",
+      "type": "firepit",
+      "name": "Firepit",
+      "position": [
+        12.9,
+        9.6
+      ],
+      "rotation": 0.0,
+      "width": 1.1,
+      "depth": 1.1,
+      "height": 0.38,
+      "material": "rock",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-chair-a",
+      "type": "deck-chair",
+      "name": "Deck chair",
+      "position": [
+        12.9,
+        8.4
+      ],
+      "rotation": 0.0,
+      "width": 0.6,
+      "depth": 0.62,
+      "height": 0.82,
+      "material": "linen-green",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-chair-b",
+      "type": "deck-chair",
+      "name": "Deck chair",
+      "position": [
+        14.05,
+        9.6
+      ],
+      "rotation": -1.5708,
+      "width": 0.6,
+      "depth": 0.62,
+      "height": 0.82,
+      "material": "linen-green",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-chair-c",
+      "type": "deck-chair",
+      "name": "Deck chair",
+      "position": [
+        11.75,
+        9.6
+      ],
+      "rotation": 1.5708,
+      "width": 0.6,
+      "depth": 0.62,
+      "height": 0.82,
+      "material": "linen-green",
+      "elevation": 0.0,
+      "collision": true,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-plant-a",
+      "type": "plant",
+      "name": "Potted plant",
+      "position": [
+        6.9,
+        10.9
+      ],
+      "rotation": 0.0,
+      "width": 0.4,
+      "depth": 0.4,
+      "height": 1.04,
+      "material": "terracotta",
+      "elevation": 0.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    },
+    {
+      "id": "patio-plant-b",
+      "type": "plant",
+      "name": "Potted plant",
+      "position": [
+        14.5,
+        10.9
+      ],
+      "rotation": 0.0,
+      "width": 0.4,
+      "depth": 0.4,
+      "height": 1.04,
+      "material": "terracotta",
+      "elevation": 0.0,
+      "collision": false,
+      "levelId": "main",
+      "entityType": "Furniture"
+    }
+  ],
+  "decks": [
+    {
+      "id": "patio",
+      "name": "Courtyard patio",
+      "polygon": [
+        [
+          6.4,
+          5.2
+        ],
+        [
+          15.0,
+          5.2
+        ],
+        [
+          15.0,
+          11.6
+        ],
+        [
+          6.4,
+          11.6
+        ]
+      ],
+      "elevation": 0.26,
+      "thickness": 0.14,
+      "material": "paving",
+      "railings": [
+        {
+          "a": [
+            6.4,
+            10.81
+          ],
+          "b": [
+            6.4,
+            11.6
+          ]
+        },
+        {
+          "a": [
+            6.4,
+            11.6
+          ],
+          "b": [
+            9.7,
+            11.6
+          ]
+        },
+        {
+          "a": [
+            11.7,
+            11.6
+          ],
+          "b": [
+            15.0,
+            11.6
+          ]
+        },
+        {
+          "a": [
+            15.0,
+            11.6
+          ],
+          "b": [
+            15.0,
+            10.81
+          ]
+        }
+      ],
+      "levelId": "main",
+      "entityType": "Slab",
+      "steps": {
+        "x": 10.7,
+        "z": 11.6,
+        "width": 2.0,
+        "count": 2,
+        "depth": 0.3
+      }
+    }
+  ],
+  "roofs": [
+    {
+      "id": "roof-north",
+      "type": "gable",
+      "levelId": "main",
+      "entityType": "Roof",
+      "baseHeight": 3.3,
+      "ridgeHeight": 4.6524,
+      "overhang": 0.62,
+      "thickness": 0.16,
+      "material": "standing-seam",
+      "fasciaMaterial": "charcoal-metal",
+      "soffitMaterial": "cedar",
+      "footprint": [
+        0.0,
+        0.0,
+        22.0,
+        5.2
+      ],
+      "ridgeAxis": "x",
+      "gableOverhang": 0.46
+    },
+    {
+      "id": "roof-west",
+      "type": "gable",
+      "levelId": "main",
+      "entityType": "Roof",
+      "baseHeight": 3.3,
+      "ridgeHeight": 4.9044,
+      "overhang": 0.62,
+      "thickness": 0.16,
+      "material": "standing-seam",
+      "fasciaMaterial": "charcoal-metal",
+      "soffitMaterial": "cedar",
+      "footprint": [
+        0.0,
+        5.2,
+        6.4,
+        10.8
+      ],
+      "ridgeAxis": "z",
+      "gableOverhang": 0.46
+    },
+    {
+      "id": "roof-east",
+      "type": "gable",
+      "levelId": "main",
+      "entityType": "Roof",
+      "baseHeight": 3.3,
+      "ridgeHeight": 5.0304,
+      "overhang": 0.62,
+      "thickness": 0.16,
+      "material": "standing-seam",
+      "fasciaMaterial": "charcoal-metal",
+      "soffitMaterial": "cedar",
+      "footprint": [
+        15.0,
+        5.2,
+        22.0,
+        10.8
+      ],
+      "ridgeAxis": "z",
+      "gableOverhang": 0.46
+    }
+  ],
+  "stairs": [],
+  "mepNodes": [],
+  "mepRuns": [],
+  "underlays": [],
+  "cameras": [
+    {
+      "id": "cam-plan",
+      "name": "Live model",
+      "purpose": "The drawing-board companion view.",
+      "position": [
+        -9.5,
+        14.2,
+        18.58
+      ],
+      "target": [
+        11.0,
+        1.2,
+        5.8
+      ],
+      "fov": 32.0,
+      "mode": "orbit",
+      "lighting": "daylight",
+      "tags": [
+        "plan"
+      ]
+    },
+    {
+      "id": "cam-approach",
+      "name": "Approach",
+      "purpose": "First read from the front of the house.",
+      "position": [
+        -2.9,
+        3.4,
+        21.2
+      ],
+      "target": [
+        11.0,
+        2.1,
+        6.0
+      ],
+      "fov": 38.0,
+      "mode": "orbit",
+      "lighting": "golden",
+      "tags": [
+        "walkthrough",
+        "comparison"
+      ]
+    },
+    {
+      "id": "cam-kitchen",
+      "name": "Kitchen",
+      "purpose": "Interior view from the kitchen side.",
+      "position": [
+        14.2,
+        1.92,
+        3.6
+      ],
+      "target": [
+        12.6,
+        1.3,
+        0.9
+      ],
+      "fov": 60.0,
+      "mode": "walk",
+      "lighting": "golden",
+      "tags": [
+        "walkthrough",
+        "comparison"
+      ]
+    },
+    {
+      "id": "cam-living",
+      "name": "Living Room",
+      "purpose": "Interior view of the living area.",
+      "position": [
+        10.85,
+        1.92,
+        2.5
+      ],
+      "target": [
+        9.3,
+        1.1,
+        4.1
+      ],
+      "fov": 58.0,
+      "mode": "walk",
+      "lighting": "golden",
+      "tags": [
+        "walkthrough",
+        "comparison"
+      ]
+    },
+    {
+      "id": "cam-deck",
+      "name": "Deck",
+      "purpose": "Outdoor view from the deck or patio.",
+      "position": [
+        9.0,
+        2.35,
+        20.8
+      ],
+      "target": [
+        11.0,
+        2.25,
+        6.4
+      ],
+      "fov": 44.0,
+      "mode": "orbit",
+      "lighting": "golden",
+      "tags": [
+        "walkthrough",
+        "comparison",
+        "reveal"
+      ]
+    },
+    {
+      "id": "cam-cutaway",
+      "name": "Cutaway",
+      "purpose": "Fixed outdoor camera for the section sweep.",
+      "position": [
+        9.0,
+        2.35,
+        20.8
+      ],
+      "target": [
+        11.0,
+        2.25,
+        6.4
+      ],
+      "fov": 44.0,
+      "mode": "orbit",
+      "lighting": "golden",
+      "tags": [
+        "build",
+        "reveal",
+        "comparison"
+      ]
+    },
+    {
+      "id": "cam-build",
+      "name": "Build overview",
+      "purpose": "Three-quarter view for stages and sections.",
+      "position": [
+        -8.9,
+        7.6,
+        21.42
+      ],
+      "target": [
+        11.0,
+        1.5,
+        6.0
+      ],
+      "fov": 40.0,
+      "mode": "orbit",
+      "lighting": "golden",
+      "tags": [
+        "build",
+        "comparison"
+      ]
+    }
+  ],
+  "defaultCameraId": "cam-approach",
+  "planCameraId": "cam-plan",
+  "site": {
+    "radius": 46.0,
+    "treeCount": 16,
+    "seed": 59,
+    "clearingRadius": 18.5,
+    "path": {
+      "start": [
+        10.7,
+        12.0
+      ],
+      "end": [
+        10.9,
+        24.0
+      ],
+      "width": 2.0
+    }
+  }
+}

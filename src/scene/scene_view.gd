@@ -22,6 +22,7 @@ const Geometry = preload("res://src/core/geometry.gd")
 const Layers = preload("res://src/core/layers.gd")
 const CabinBuilder = preload("res://src/scene/cabin_builder.gd")
 const EnvironmentArt = preload("res://src/scene/environment.gd")
+const Mats = preload("res://src/scene/materials.gd")
 const Collision = preload("res://src/walkthrough/collision.gd")
 const CameraRig = preload("res://src/scene/camera_rig.gd")
 const SectionCut = preload("res://src/scene/section_cut.gd")
@@ -248,9 +249,11 @@ func _sync_all() -> void:
 # ---------------------------------------------------------------------------
 
 func _site_signature(p: Dictionary) -> String:
-	return JSON.stringify(p.get("site", {})) + "|" + str(p.get("displayUnits", ""))
+	return JSON.stringify(p.get("site", {})) + "|" + str(p.get("displayUnits", "")) + "|" + str(p.get("environmentPreset", "woodland"))
 
 func _rebuild_env(force: bool = false) -> void:
+	# Theme + site preset are render-time selections from the project metadata.
+	Mats.set_theme(str(project.get("materialTheme", Mats.current_theme())))
 	var sig := _site_signature(project)
 	if not force and sig == _last_site_sig and not env_result.is_empty():
 		return
@@ -273,6 +276,7 @@ func _rebuild_house(p: Dictionary, preview_mode: bool) -> void:
 	## Updates the house meshes. The real project keeps a long-lived builder session that
 	## rebuilds only the levels/subsystems whose inputs changed. Drag previews use a second
 	## session on their own parent, so both can stay warm at the same time.
+	Mats.set_theme(str(p.get("materialTheme", Mats.current_theme())))
 	var res: Dictionary = {}
 	if preview_mode:
 		if _preview_session == null:

@@ -21,6 +21,25 @@ const Kit = preload("res://src/art/mesh_kit.gd")
 const LYR := "site"
 const TERRAIN_SIZE := 104.0
 const TERRAIN_GRID := 44
+# Site presets selectable with the project top-level key `environmentPreset`.
+const PRESET_IDS := ["woodland", "suburban_lawn", "alpine_ridge", "desert_mesa", "coastal_meadow", "urban_lot"]
+const DEFAULT_PATH := {"start": [0.4, 7.9], "end": [1.4, 24.0], "width": 1.75}
+# Street/sidewalk frontage shared by the urban_lot preset.
+const URBAN_SIDEWALK_Z := 15.8
+const URBAN_SIDEWALK_DEPTH := 1.6
+const URBAN_STREET_Z := 20.45
+const URBAN_STREET_DEPTH := 7.7
+
+static func preset_ids() -> Array:
+	return PRESET_IDS.duplicate()
+
+static func has_preset(id: String) -> bool:
+	return PRESET_IDS.has(id)
+
+static func preset_of(project: Dictionary) -> String:
+	## Site preset for a project; missing or unknown values fall back to woodland.
+	var id := str(project.get("environmentPreset", "woodland"))
+	return id if PRESET_IDS.has(id) else "woodland"
 
 static func build_environment(parent: Node3D, project: Dictionary) -> Dictionary:
 	for c in parent.get_children():
@@ -29,17 +48,135 @@ static func build_environment(parent: Node3D, project: Dictionary) -> Dictionary
 	var root := Node3D.new()
 	root.name = "EnvironmentRoot"
 	parent.add_child(root)
-	var site: Dictionary = project.get("site", {})
+	var preset := preset_of(project)
+	var site: Dictionary = project.get("site", {}) if project.get("site", {}) is Dictionary else {}
+	match preset:
+		"suburban_lawn":
+			return _build_suburban_lawn(root, site)
+		"alpine_ridge":
+			return _build_alpine_ridge(root, site)
+		"desert_mesa":
+			return _build_desert_mesa(root, site)
+		"coastal_meadow":
+			return _build_coastal_meadow(root, site)
+		"urban_lot":
+			return _build_urban_lot(root, site)
+	return _build_woodland_lot(root, site)
+
+static func _build_woodland_lot(root: Node3D, site: Dictionary) -> Dictionary:
+	## Original forest clearing. Kept bit-for-bit in behaviour so the demo is unchanged.
 	var radius: float = float(site.get("radius", 46.0))
 	var clearing: float = float(site.get("clearingRadius", 11.6))
 	var tree_total: int = int(site.get("treeCount", 132))
-	var path_data: Dictionary = site.get("path", {"start": [0.4, 7.9], "end": [1.4, 24.0], "width": 1.75})
+	var path_data: Dictionary = site.get("path", DEFAULT_PATH)
 	var path_pts := _path_points(path_data)
 	_build_terrain(root, clearing, path_pts)
 	_build_path(root, path_data, path_pts)
 	var counts := _build_forest(root, radius, clearing, tree_total, int(site.get("seed", 23)), path_pts, path_data)
 	_build_rocks_and_ferns(root, clearing, int(site.get("seed", 23)), path_pts)
-	return {"root": root, "tree_count": counts["total"], "near_tree_count": counts["near"], "clearingRadius": clearing}
+	return {"root": root, "tree_count": counts["total"], "near_tree_count": counts["near"], "clearingRadius": clearing, "preset": "woodland"}
+
+static func _build_suburban_lawn(root: Node3D, site: Dictionary) -> Dictionary:
+	## Graded lawn lot with a paved driveway apron/path and a ring of perimeter trees.
+	var radius: float = float(site.get("radius", 46.0))
+	var clearing: float = float(site.get("clearingRadius", 14.0))
+	var seed_value: int = int(site.get("seed", 23))
+	var path_data: Dictionary = site.get("path", {"start": [0.6, 8.6], "end": [0.8, 27.0], "width": 3.0})
+	var path_pts := _path_points(path_data)
+	_build_terrain(root, clearing, path_pts, "ground-grass", 0.22)
+	_build_straight_path(root, path_data, "paving", 0.03, 0.05)
+	var tree_total: int = int(site.get("treeCount", 34))
+	var counts := _build_forest(root, radius, clearing, tree_total, seed_value, path_pts, path_data, {"relief": 0.22, "pine_ratio": 0.5})
+	_build_rocks_and_ferns(root, clearing, seed_value, path_pts, {"rock_count": 4, "fern_count": 40, "shrub_count": 18})
+	return {"root": root, "tree_count": counts["total"], "near_tree_count": counts["near"], "clearingRadius": clearing, "preset": "suburban_lawn"}
+
+static func _build_alpine_ridge(root: Node3D, site: Dictionary) -> Dictionary:
+	## Rocky slope with evergreens, a trail and many boulders.
+	var radius: float = float(site.get("radius", 46.0))
+	var clearing: float = float(site.get("clearingRadius", 15.0))
+	var seed_value: int = int(site.get("seed", 23))
+	var path_data: Dictionary = site.get("path", {"start": [-1.0, 8.4], "end": [-2.6, 26.0], "width": 1.4})
+	var path_pts := _path_points(path_data)
+	_build_terrain(root, clearing, path_pts, "ground-alpine", 1.75)
+	_build_path(root, path_data, path_pts, clearing, 1.75, "gravel", false)
+	var tree_total: int = int(site.get("treeCount", 60))
+	var counts := _build_forest(root, radius, clearing, tree_total, seed_value, path_pts, path_data, {"relief": 1.75, "pine_ratio": 0.94, "pine_mat": "evergreen"})
+	_build_rocks_and_ferns(root, clearing, seed_value, path_pts, {"rock_count": 12, "fern_count": 30, "shrub_count": 24})
+	return {"root": root, "tree_count": counts["total"], "near_tree_count": counts["near"], "clearingRadius": clearing, "preset": "alpine_ridge"}
+
+static func _build_desert_mesa(root: Node3D, site: Dictionary) -> Dictionary:
+	## Arid sandy ground with scrub, warm boulders and sparse low vegetation.
+	var radius: float = float(site.get("radius", 46.0))
+	var clearing: float = float(site.get("clearingRadius", 15.0))
+	var seed_value: int = int(site.get("seed", 23))
+	var path_data: Dictionary = site.get("path", {"start": [0.4, 8.2], "end": [1.8, 25.0], "width": 1.1})
+	var path_pts := _path_points(path_data)
+	_build_terrain(root, clearing, path_pts, "ground-sand", 0.45)
+	_build_path(root, path_data, path_pts, clearing, 0.45, "ground-dry", false)
+	var tree_total: int = int(site.get("treeCount", 18))
+	var counts := _build_forest(root, radius, clearing, tree_total, seed_value, path_pts, path_data, {"relief": 0.45, "pine_ratio": 0.25, "pine_mat": "scrub", "broad_mat": "scrub"})
+	_build_rocks_and_ferns(root, clearing, seed_value, path_pts, {"rock_mat": "boulder-warm", "rock_count": 12, "fern_mat": "scrub", "fern_count": 70, "shrub_mat": "scrub", "shrub_count": 60})
+	return {"root": root, "tree_count": counts["total"], "near_tree_count": counts["near"], "clearingRadius": clearing, "preset": "desert_mesa"}
+
+static func _build_coastal_meadow(root: Node3D, site: Dictionary) -> Dictionary:
+	## Open grassy bluff with scattered trees, gentle terrain and a gravel walk.
+	var radius: float = float(site.get("radius", 46.0))
+	var clearing: float = float(site.get("clearingRadius", 15.0))
+	var seed_value: int = int(site.get("seed", 23))
+	var path_data: Dictionary = site.get("path", {"start": [0.4, 8.2], "end": [1.4, 26.0], "width": 1.5})
+	var path_pts := _path_points(path_data)
+	_build_terrain(root, clearing, path_pts, "ground-dry", 0.3)
+	_build_path(root, path_data, path_pts, clearing, 0.3, "gravel", false)
+	var tree_total: int = int(site.get("treeCount", 24))
+	var counts := _build_forest(root, radius, clearing, tree_total, seed_value, path_pts, path_data, {"relief": 0.3, "pine_ratio": 0.4})
+	_build_rocks_and_ferns(root, clearing, seed_value, path_pts, {"rock_count": 3, "fern_count": 70, "fern_mat": "leaf", "shrub_count": 24})
+	return {"root": root, "tree_count": counts["total"], "near_tree_count": counts["near"], "clearingRadius": clearing, "preset": "coastal_meadow"}
+
+static func _build_urban_lot(root: Node3D, site: Dictionary) -> Dictionary:
+	## Flat city lot: paved frontage with sidewalk and street, two street trees and simple
+	## building-mass cues on the neighbouring lots. All of it stays in the site layer.
+	var clearing: float = float(site.get("clearingRadius", 14.0))
+	var path_data: Dictionary = site.get("path", {"start": [0.6, 8.4], "end": [0.8, 15.0], "width": 1.5})
+	_build_terrain(root, clearing, [], "ground-grass", 0.0)
+	_build_straight_path(root, path_data, "paving", 0.03, 0.05)
+	# Sidewalk, curb and street along the south (front) edge.
+	Kit.box(root, Vector3(96.0, 0.06, URBAN_SIDEWALK_DEPTH), Vector3(0.0, 0.03, URBAN_SIDEWALK_Z), "paving", LYR, false, "site", "", false, Vector3.ZERO, false)
+	Kit.box(root, Vector3(96.0, 0.14, 0.22), Vector3(0.0, 0.07, URBAN_SIDEWALK_Z + URBAN_SIDEWALK_DEPTH * 0.5 + 0.11), "concrete", LYR, false, "site", "", false, Vector3.ZERO, false)
+	Kit.box(root, Vector3(96.0, 0.05, URBAN_STREET_DEPTH), Vector3(0.0, 0.02, URBAN_STREET_Z), "asphalt", LYR, false, "site", "", false, Vector3.ZERO, false)
+	# Adjacent lot massing cues (neutral blocks, kept clear of the building pad).
+	_build_massing(root, Vector3(8.0, 6.2, 12.0), Vector3(-17.5, 0.0, 1.0), "plaster")
+	_build_massing(root, Vector3(8.0, 7.4, 13.0), Vector3(17.5, 0.0, 2.0), "plaster")
+	_build_massing(root, Vector3(10.0, 5.6, 9.0), Vector3(4.0, 0.0, 30.5), "concrete")
+	# Two street trees between the pad and the sidewalk.
+	var trees: Array = [
+		{"pos": Vector2(-9.4, 13.6), "scale": 0.72, "rot": 0.6, "y": 0.0, "variant": 0.4},
+		{"pos": Vector2(10.2, 13.4), "scale": 0.66, "rot": 2.2, "y": 0.0, "variant": 0.7},
+	]
+	_add_trunks(root, trees, true, 0.82, 5.2)
+	_add_clusters(root, trees, Vector3(0.0, 5.6, 0.0), 2.15, 1.3, true)
+	_add_clusters(root, trees, Vector3(1.25, 6.7, 0.65), 1.8, 1.15, true)
+	_add_clusters(root, trees, Vector3(-1.15, 6.4, -0.55), 1.7, 1.05, true)
+	_add_clusters(root, trees, Vector3(0.2, 7.9, 0.1), 1.5, 1.1, true)
+	return {"root": root, "tree_count": trees.size(), "near_tree_count": trees.size(), "clearingRadius": clearing, "preset": "urban_lot"}
+
+static func _build_massing(root: Node3D, size: Vector3, base_center: Vector3, mat_id: String) -> void:
+	## Simple neighbouring building block with a dark cap, tagged as site geometry.
+	Kit.box(root, size, base_center + Vector3(0.0, size.y * 0.5, 0.0), mat_id, LYR, false, "site", "", false, Vector3.ZERO, false)
+	Kit.box(root, Vector3(size.x + 0.25, 0.22, size.z + 0.25), base_center + Vector3(0.0, size.y + 0.11, 0.0), "charcoal-metal", LYR, false, "site", "", false, Vector3.ZERO, false)
+
+static func _build_straight_path(root: Node3D, path_data: Dictionary, material: String, y: float, thickness: float) -> void:
+	## Straight paved strip between the path start and end points (driveway, walkway).
+	var s: Array = path_data.get("start", [0.0, 8.0])
+	var e: Array = path_data.get("end", [0.0, 20.0])
+	var a := Vector2(float(s[0]), float(s[1]))
+	var b := Vector2(float(e[0]), float(e[1]))
+	var length: float = a.distance_to(b)
+	if length < 0.5:
+		return
+	var width: float = float(path_data.get("width", 1.5))
+	var center := a.lerp(b, 0.5)
+	var angle: float = atan2(b.x - a.x, b.y - a.y)
+	Kit.box(root, Vector3(width, thickness, length), Vector3(center.x, y, center.y), material, LYR, false, "site", "", false, Vector3(0.0, angle, 0.0), false)
 
 # ---------------------------------------------------------------------------
 # Terrain and path
@@ -68,7 +205,7 @@ static func _dist_to_polyline(p: Vector2, pts: Array) -> float:
 		best = minf(best, p.distance_to(a + ab * t))
 	return best
 
-static func terrain_height(x: float, z: float, clearing: float = 11.6, path_pts: Array = []) -> float:
+static func terrain_height(x: float, z: float, clearing: float = 11.6, path_pts: Array = [], relief: float = 1.0) -> float:
 	var p := Vector2(x, z)
 	var r := p.length()
 	var rise := smoothstep(clearing + 2.0, clearing + 16.0, r)
@@ -80,9 +217,9 @@ static func terrain_height(x: float, z: float, clearing: float = 11.6, path_pts:
 	if not path_pts.is_empty():
 		var d := _dist_to_polyline(p, path_pts)
 		h *= smoothstep(1.2, 5.5, d)
-	return h
+	return h * relief
 
-static func _build_terrain(root: Node3D, clearing: float, path_pts: Array) -> void:
+static func _build_terrain(root: Node3D, clearing: float, path_pts: Array, material: String = "ground-forest", relief: float = 1.0) -> void:
 	var n := TERRAIN_GRID
 	var step := TERRAIN_SIZE / float(n)
 	var origin := -TERRAIN_SIZE * 0.5
@@ -94,7 +231,7 @@ static func _build_terrain(root: Node3D, clearing: float, path_pts: Array) -> vo
 		for i in n + 1:
 			var x := origin + float(i) * step
 			var z := origin + float(j) * step
-			heights[j * (n + 1) + i] = terrain_height(x, z, clearing, path_pts)
+			heights[j * (n + 1) + i] = terrain_height(x, z, clearing, path_pts, relief)
 	for j in n:
 		for i in n:
 			var x0 := origin + float(i) * step
@@ -114,9 +251,9 @@ static func _build_terrain(root: Node3D, clearing: float, path_pts: Array) -> vo
 				nrm = -nrm
 			verts.append_array(PackedVector3Array([p00, p10, p01, p10, p11, p01]))
 			norms.append_array(PackedVector3Array([nrm, nrm, nrm, nrm, nrm, nrm]))
-	Kit.tris_mesh(root, verts, norms, "ground-forest", LYR, false, "site", "", false, false)
+	Kit.tris_mesh(root, verts, norms, material, LYR, false, "site", "", false, false)
 
-static func _build_path(root: Node3D, path_data: Dictionary, pts: Array) -> void:
+static func _build_path(root: Node3D, path_data: Dictionary, pts: Array, clearing: float = 11.6, relief: float = 1.0, material: String = "gravel", apron: bool = true) -> void:
 	if pts.size() < 2:
 		return
 	var width: float = float(path_data.get("width", 1.75))
@@ -134,16 +271,17 @@ static func _build_path(root: Node3D, path_data: Dictionary, pts: Array) -> void
 		var ra := a - left * wa
 		var lb := b + left * wb
 		var rb := b - left * wb
-		var ya: float = 0.035 + terrain_height(a.x, a.y, 11.6, pts)
-		var yb: float = 0.035 + terrain_height(b.x, b.y, 11.6, pts)
+		var ya: float = 0.035 + terrain_height(a.x, a.y, clearing, pts, relief)
+		var yb: float = 0.035 + terrain_height(b.x, b.y, clearing, pts, relief)
 		var nrm := Vector3.UP
 		verts.append_array(PackedVector3Array([Vector3(la.x, ya, la.y), Vector3(ra.x, ya, ra.y), Vector3(lb.x, yb, lb.y)]))
 		verts.append_array(PackedVector3Array([Vector3(ra.x, ya, ra.y), Vector3(rb.x, yb, rb.y), Vector3(lb.x, yb, lb.y)]))
 		for k in 6:
 			norms.append(nrm)
-	Kit.tris_mesh(root, verts, norms, "gravel", LYR, false, "site", "", false, false)
-	# Short gravel apron from the deck steps to the start of the path.
-	Kit.box(root, Vector3(2.1, 0.03, 1.1), Vector3(0.4, 0.025, 7.72), "gravel", LYR, false, "site", "", false, Vector3.ZERO, false)
+	Kit.tris_mesh(root, verts, norms, material, LYR, false, "site", "", false, false)
+	if apron:
+		# Short gravel apron from the deck steps to the start of the path.
+		Kit.box(root, Vector3(2.1, 0.03, 1.1), Vector3(0.4, 0.025, 7.72), material, LYR, false, "site", "", false, Vector3.ZERO, false)
 
 # ---------------------------------------------------------------------------
 # Instanced forest
@@ -179,7 +317,12 @@ static func _tree_allowed(p: Vector2, clearing: float, radius: float, path_pts: 
 		return false
 	return true
 
-static func _build_forest(root: Node3D, radius: float, clearing: float, tree_total: int, seed_value: int, path_pts: Array, path_data: Dictionary) -> Dictionary:
+static func _build_forest(root: Node3D, radius: float, clearing: float, tree_total: int, seed_value: int, path_pts: Array, path_data: Dictionary, opts: Dictionary = {}) -> Dictionary:
+	## opts (all optional, defaults = woodland): pine_ratio, pine_mat, broad_mat, relief.
+	var relief: float = float(opts.get("relief", 1.0))
+	var pine_ratio: float = float(opts.get("pine_ratio", 0.76))
+	var pine_mat: String = str(opts.get("pine_mat", "pine"))
+	var broad_mat: String = str(opts.get("broad_mat", "leaf"))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var near_pines: Array = []
@@ -206,9 +349,9 @@ static func _build_forest(root: Node3D, radius: float, clearing: float, tree_tot
 		var rot_y: float = rng.randf() * TAU
 		var kind_roll: float = rng.randf()
 		var d0: float = base.length()
-		var y: float = terrain_height(base.x, base.y, clearing, path_pts) - 0.06
+		var y: float = terrain_height(base.x, base.y, clearing, path_pts, relief) - 0.06
 		var rec := {"pos": base, "scale": s, "rot": rot_y, "y": y, "variant": rng.randf()}
-		if kind_roll < 0.76:
+		if kind_roll < pine_ratio:
 			if d0 < 27.0:
 				near_pines.append(rec)
 			else:
@@ -219,13 +362,13 @@ static func _build_forest(root: Node3D, radius: float, clearing: float, tree_tot
 	var near_count := near_pines.size()
 	# --- Near pines: trunk + three layered canopy tiers, cast shadows.
 	_add_trunks(root, near_pines, true)
-	_add_cones(root, near_pines, 5.4, 3.9, 2.55, "pine", true, 0.88)
-	_add_cones(root, near_pines, 7.6, 3.5, 2.05, "pine", true, 0.96)
-	_add_cones(root, near_pines, 9.6, 3.1, 1.5, "pine", true, 1.04)
+	_add_cones(root, near_pines, 5.4, 3.9, 2.55, pine_mat, true, 0.88)
+	_add_cones(root, near_pines, 7.6, 3.5, 2.05, pine_mat, true, 0.96)
+	_add_cones(root, near_pines, 9.6, 3.1, 1.5, pine_mat, true, 1.04)
 	# --- Far pines: trunk + two simpler tiers, no shadows beyond the near zone.
 	_add_trunks(root, far_pines, false)
-	_add_cones(root, far_pines, 5.8, 4.6, 2.7, "pine", false, 0.9)
-	_add_cones(root, far_pines, 8.7, 4.0, 1.9, "pine", false, 1.0)
+	_add_cones(root, far_pines, 5.8, 4.6, 2.7, pine_mat, false, 0.9)
+	_add_cones(root, far_pines, 8.7, 4.0, 1.9, pine_mat, false, 1.0)
 	# --- Broadleaf trees: trunk + soft clustered canopies.
 	_add_trunks(root, broadleaf, true, 0.82, 5.2)
 	_add_clusters(root, broadleaf, Vector3(0.0, 5.6, 0.0), 2.15, 1.3, true)
@@ -289,7 +432,15 @@ static func _add_clusters(root: Node3D, recs: Array, local_offset: Vector3, rad:
 # Boulders, ferns and undergrowth
 # ---------------------------------------------------------------------------
 
-static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: int, path_pts: Array) -> void:
+static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: int, path_pts: Array, opts: Dictionary = {}) -> void:
+	## opts (all optional, defaults = woodland): rock_mat, rock_count, fern_mat, fern_count,
+	## shrub_mat, shrub_count, relief.
+	var rock_mat: String = str(opts.get("rock_mat", "rock"))
+	var fern_mat: String = str(opts.get("fern_mat", "fern"))
+	var shrub_mat: String = str(opts.get("shrub_mat", "leaf"))
+	var relief: float = float(opts.get("relief", 1.0))
+	var fern_count: int = maxi(0, int(opts.get("fern_count", 150)))
+	var shrub_count: int = maxi(0, int(opts.get("shrub_count", 46)))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 7 + 3
 	# Boulders placed to frame the clearing rather than block the path or hero view.
@@ -298,13 +449,14 @@ static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: in
 		Vector2(5.6, 12.2), Vector2(-4.4, 11.3), Vector2(8.8, 0.4), Vector2(-8.8, 0.2),
 		Vector2(9.1, -2.6), Vector2(3.8, 10.6), Vector2(-7.6, 13.4), Vector2(11.2, 6.0),
 	]
-	for i in rock_spots.size():
+	var rock_count: int = clampi(int(opts.get("rock_count", rock_spots.size())), 0, rock_spots.size())
+	for i in rock_count:
 		var p: Vector2 = rock_spots[i]
 		if _dist_to_polyline(p, path_pts) < 1.4:
 			continue
 		var s: float = rng.randf_range(0.42, 0.9)
-		var gy: float = terrain_height(p.x, p.y, clearing, path_pts)
-		var mi := Kit.sphere(root, 1.0, Vector3(p.x, gy + s * 0.28, p.y), Vector3(s * 1.25, s * 0.7, s), "rock", LYR, false, "site", "", false, 9, Vector3(0.1 * float(i), float(i) * 0.7, 0.0), i < 6)
+		var gy: float = terrain_height(p.x, p.y, clearing, path_pts, relief)
+		var mi := Kit.sphere(root, 1.0, Vector3(p.x, gy + s * 0.28, p.y), Vector3(s * 1.25, s * 0.7, s), rock_mat, LYR, false, "site", "", false, 9, Vector3(0.1 * float(i), float(i) * 0.7, 0.0), i < 6)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if i < 6 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Fern clumps around the clearing edge.
 	var fern_mesh := SphereMesh.new()
@@ -313,7 +465,7 @@ static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: in
 	fern_mesh.radial_segments = 8
 	fern_mesh.rings = 4
 	var fern_t: Array = []
-	for i in 150:
+	for i in fern_count:
 		var ang: float = rng.randf() * TAU
 		var rr: float = rng.randf_range(clearing * 0.62, clearing + 8.0)
 		var p := Vector2(cos(ang) * rr, sin(ang) * rr)
@@ -326,10 +478,10 @@ static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: in
 		if absf(p.x) < 6.4 and p.y > -4.4 and p.y < 7.5:
 			continue
 		var s: float = rng.randf_range(0.55, 1.25)
-		var y: float = terrain_height(p.x, p.y, clearing, path_pts)
+		var y: float = terrain_height(p.x, p.y, clearing, path_pts, relief)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3(s * 1.25, s * 0.72, s * 1.25))
 		fern_t.append(Transform3D(basis, Vector3(p.x, y + 0.18 * s, p.y)))
-	Kit.multimesh(root, fern_mesh, fern_t, "fern", LYR, false, "site", "", false, false)
+	Kit.multimesh(root, fern_mesh, fern_t, fern_mat, LYR, false, "site", "", false, false)
 	# Low woodland shrubs further back.
 	var shrub_mesh := SphereMesh.new()
 	shrub_mesh.radius = 0.75
@@ -337,7 +489,7 @@ static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: in
 	shrub_mesh.radial_segments = 9
 	shrub_mesh.rings = 4
 	var shrub_t: Array = []
-	for i in 46:
+	for i in shrub_count:
 		var ang: float = rng.randf() * TAU
 		var rr: float = rng.randf_range(clearing + 1.0, clearing + 13.0)
 		var p := Vector2(cos(ang) * rr, sin(ang) * rr)
@@ -346,10 +498,10 @@ static func _build_rocks_and_ferns(root: Node3D, clearing: float, seed_value: in
 		if p.x > -7.5 and p.x < 7.5 and p.y > 7.0 and p.y < 14.0:
 			continue
 		var s: float = rng.randf_range(0.55, 1.1)
-		var y: float = terrain_height(p.x, p.y, clearing, path_pts)
+		var y: float = terrain_height(p.x, p.y, clearing, path_pts, relief)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3(s * 1.2, s * 0.8, s * 1.1))
 		shrub_t.append(Transform3D(basis, Vector3(p.x, y + 0.45 * s, p.y)))
-	Kit.multimesh(root, shrub_mesh, shrub_t, "leaf", LYR, false, "site", "", false, true)
+	Kit.multimesh(root, shrub_mesh, shrub_t, shrub_mat, LYR, false, "site", "", false, true)
 
 # ===========================================================================
 # Lighting study: runtime GI modes and astronomical solar position (Phase 4A)
@@ -640,6 +792,31 @@ static func apply_gi(world_root: Node3D, env: Environment, view: Dictionary, wor
 	node.data = cached_data
 	return {"mode": "voxel", "active": true, "baked": false, "bake_ms": 0, "size": box.size, "subdiv": subdiv}
 
+static func _apply_preset_atmosphere(env: Environment, sky_mat: ProceduralSkyMaterial, preset: String) -> void:
+	## Subtle per-site haze and sky tint. Runs after preset/solar lighting only when solar did
+	## not override the sky, and never touches the woodland default. All changes are small lerps
+	## so night lighting stays dark.
+	if preset == "woodland" or preset == "":
+		return
+	match preset:
+		"desert_mesa":
+			if sky_mat != null:
+				sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.9, 0.76, 0.56), 0.5)
+				sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.46, 0.58, 0.72), 0.25)
+			if env != null:
+				env.fog_light_color = env.fog_light_color.lerp(Color(0.9, 0.74, 0.54), 0.4)
+		"coastal_meadow":
+			if sky_mat != null:
+				sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.86, 0.92, 0.94), 0.3)
+			if env != null:
+				env.fog_light_color = env.fog_light_color.lerp(Color(0.82, 0.88, 0.9), 0.25)
+		"alpine_ridge":
+			if sky_mat != null:
+				sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.16, 0.34, 0.62), 0.3)
+				sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.7, 0.82, 0.92), 0.25)
+			if env != null:
+				env.fog_light_color = env.fog_light_color.lerp(Color(0.62, 0.74, 0.86), 0.2)
+
 static func apply_view_extras(env: Environment, sun: DirectionalLight3D, world_root: Node3D, sky_mat: ProceduralSkyMaterial, view: Dictionary, workspace: String, quality: String, bounds: AABB = AABB(), project: Dictionary = {}) -> Dictionary:
 	## Single entry point for HWSceneView._apply_view_settings(): applies the selected GI mode
 	## and the solar override. Ambient fallback and preset lighting are left untouched when
@@ -647,4 +824,6 @@ static func apply_view_extras(env: Environment, sun: DirectionalLight3D, world_r
 	var gi: Dictionary = apply_gi(world_root, env, view, workspace, quality, bounds, project)
 	# The Plan workspace never shows the sun; leave its preset lighting untouched.
 	var solar: Dictionary = {"applied": false} if workspace == "plan" else apply_solar(env, sun, sky_mat, view)
+	if workspace != "plan" and not bool(solar.get("applied", false)):
+		_apply_preset_atmosphere(env, sky_mat, preset_of(project))
 	return {"gi": gi, "solar": solar}
